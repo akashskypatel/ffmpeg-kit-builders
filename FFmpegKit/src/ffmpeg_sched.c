@@ -39,6 +39,7 @@
 #include "libavutil/avassert.h"
 #include "libavutil/error.h"
 #include "libavutil/fifo.h"
+#include "libavutil/time.h"
 #include "libavutil/frame.h"
 #include "libavutil/mem.h"
 #include "libavutil/thread.h"
@@ -74,7 +75,6 @@ typedef struct SchTask {
 
     pthread_t           thread;
     int                 thread_running;
-    atomic_int          finished;
 } SchTask;
 
 typedef struct SchDecOutput {
@@ -413,41 +413,6 @@ static int queue_alloc(ThreadQueue **ptq, unsigned nb_streams, unsigned queue_si
 
 static void *task_wrapper(void *arg);
 
-static void task_signal_finished(Scheduler *sch, SchTask *task)
-{
-    pthread_mutex_lock(&sch->finish_lock);
-    atomic_store(&task->finished, 1);
-    pthread_cond_broadcast(&sch->finish_cond);
-    pthread_mutex_unlock(&sch->finish_lock);
-}
-
-static int task_wait_finished(Scheduler *sch, SchTask *task, int timeout_ms)
-{
-    struct timespec tv;
-    int64_t now_us;
-    int ret = 0;
-
-    if (atomic_load(&task->finished))
-        return 1;
-
-    now_us = av_gettime();
-    tv.tv_sec  = now_us / 1000000;
-    tv.tv_nsec = (now_us % 1000000) * 1000;
-    tv.tv_sec  += timeout_ms / 1000;
-    tv.tv_nsec += (timeout_ms % 1000) * 1000000L;
-    if (tv.tv_nsec >= 1000000000L) {
-        tv.tv_sec++;
-        tv.tv_nsec -= 1000000000L;
-    }
-
-    pthread_mutex_lock(&sch->finish_lock);
-    while (!atomic_load(&task->finished) && ret != ETIMEDOUT)
-        ret = pthread_cond_timedwait(&sch->finish_cond, &sch->finish_lock, &tv);
-    pthread_mutex_unlock(&sch->finish_lock);
-
-    return atomic_load(&task->finished);
-}
-
 static int task_start(SchTask *task)
 {
     int ret;
@@ -458,7 +423,6 @@ static int task_start(SchTask *task)
     av_log(task->func_arg, AV_LOG_VERBOSE, "Starting thread...\n");
 
     av_assert0(!task->thread_running);
-    atomic_store(&task->finished, 0);
 
     ret = pthread_create(&task->thread, NULL, task_wrapper, task);
     if (ret) {
@@ -481,7 +445,6 @@ static void task_init(Scheduler *sch, SchTask *task, enum SchedulerNodeType type
 
     task->func      = func;
     task->func_arg  = func_arg;
-    atomic_store(&task->finished, 0);
 }
 
 static int64_t trailing_dts(const Scheduler *sch)
@@ -2931,8 +2894,6 @@ static void *task_wrapper(void *arg)
     if (sch->thread_uninit)
         sch->thread_uninit(sch->thread_hook_opaque);
 
-    task_signal_finished(sch, task);
-
     return (void*)(intptr_t)ret;
 }
 
@@ -2948,28 +2909,6 @@ static int task_stop(Scheduler *sch, SchTask *task)
         return task_cleanup(sch, task->node);
 
     ret = pthread_join(task->thread, &thread_ret);
-
-#ifdef _WIN32
-    if (ret == ESRCH) {
-        if (task_wait_finished(sch, task, 10000)) {
-            av_log(NULL, AV_LOG_WARNING,
-                   "[ffmpeg-kit] task_stop: pthread_join ESRCH for node "
-                   "type=%d idx=%d; task completion observed through scheduler "
-                   "signal.\n",
-                   task->node.type, task->node.idx);
-            task->thread_running = 0;
-            return 0;
-        }
-
-        av_log(NULL, AV_LOG_ERROR,
-               "[ffmpeg-kit] task_stop: pthread_join ESRCH for node "
-               "type=%d idx=%d and task completion was not observed within "
-               "timeout; scheduler teardown is not synchronized.\n",
-               task->node.type, task->node.idx);
-        atomic_store(&sch->stop_failed, 1);
-        return AVERROR(ret);
-    }
-#endif
 
     if (ret != 0) {
         av_log(NULL, AV_LOG_ERROR,
@@ -3166,6 +3105,37 @@ FFMPEG_API int ffmpeg_kit_test_cancel_ready_graph(void)
 
 finish:
     sch_free(&sch);
+    return ret;
+}
+
+static void *test_pthread_join_worker(void *arg)
+{
+    av_usleep((unsigned int)(intptr_t)arg * 1000u);
+    return (void *)(intptr_t)0x5A17;
+}
+
+FFMPEG_API int ffmpeg_kit_test_pthread_join_roundtrip(int worker_delay_ms,
+                                                      int join_delay_ms,
+                                                      intptr_t *worker_result)
+{
+    pthread_t thread;
+    void *value = NULL;
+    int ret;
+
+    ret = pthread_create(&thread, NULL, test_pthread_join_worker,
+                         (void *)(intptr_t)worker_delay_ms);
+    if (ret) {
+        if (worker_result)
+            *worker_result = 0;
+        return ret;
+    }
+
+    if (join_delay_ms > 0)
+        av_usleep((unsigned int)join_delay_ms * 1000u);
+
+    ret = pthread_join(thread, &value);
+    if (worker_result)
+        *worker_result = ret ? 0 : (intptr_t)value;
     return ret;
 }
 #endif

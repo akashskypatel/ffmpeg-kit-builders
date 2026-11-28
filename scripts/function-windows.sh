@@ -103,6 +103,21 @@ install_cross_compiler() {
 	echo -e "INFO: Done building (or already built) MinGW-w64 cross-compiler(s) successfully..." | tee -a "$LOG_FILE"
 }
 
+remove_stale_pthread_win32() {
+  # pthreads4w (pthread-win32) is no longer used on Windows; its pthread.h would
+  # shadow the MinGW winpthreads header and break the pthread ABI (issue #49).
+  local prefix="${dependency_install_prefix}"
+  if [[ -f "${prefix}/include/pthread.h" ]] && grep -q 'PTW32' "${prefix}/include/pthread.h"; then
+    echo "Removing stale pthread-win32 artifacts from ${prefix}"
+    rm -f "${prefix}/include/pthread.h" "${prefix}/include/_ptw32.h" \
+      "${prefix}/include/sched.h" "${prefix}/include/semaphore.h"
+  fi
+  rm -f "${prefix}"/lib/libpthreadGC3* "${prefix}"/lib/libpthreadGCE3* \
+    "${prefix}"/bin/libpthreadGC3*.dll "${prefix}"/bin/libpthreadGCE3*.dll \
+    "${prefix}"/lib/pkgconfig/pthreadGC3.pc "${prefix}"/lib/pkgconfig/pthreadGCE3.pc \
+    "${prefix}"/lib/pkgconfig/pthreadwin32.pc
+}
+
 configure_ffmpeg_kit() {
 	echo -e "INFO: Configuring ffmpeg kit" | tee -a "$LOG_FILE"
 	local type_postfix="$build_ffmpeg_kit_type"
@@ -129,7 +144,7 @@ configure_ffmpeg_kit() {
 
 	export CFLAGS="${local_cflags}"
 	export CXXFLAGS="${local_cxxfalgs}"
-	export LDFLAGS="${LDFLAGS//-static /} -static-libgcc -static-libstdc++ -Wl,-Bstatic -l:libpthreadGC3.a"
+	export LDFLAGS="${LDFLAGS//-static /} -static-libgcc -static-libstdc++ -Wl,-Bstatic -l:libwinpthread.a"
 
 	local cmake_params="-DCMAKE_SYSTEM_NAME=Windows \
 -DCMAKE_C_COMPILER=$CC \
@@ -238,11 +253,6 @@ fix_pkgconfig_flags() {
 			gsed -i -E 's/-Wl,(--whole-archive|--no-whole-archive)//g; s|[[:space:]]*/[^[:space:]]*/lib([a-zA-Z0-9_+.-]+)\.a| -l\1|g' "$file"
 		fi
 	done < <(find "$ffmpeg_install_prefix/lib/pkgconfig" -name "*.pc" -print0)
-
-	local pthread_win32_static_lib=""
-	local pthread_win32_static_sed=""
-	pthread_win32_static_lib="$(find_windows_static_pthread_win32 2>/dev/null || true)"
-	pthread_win32_static_sed="${pthread_win32_static_lib//&/\\&}"
 
 	for pc_file in "$PKG_CONFIG_LIBDIR"/*.pc; do
 			gsed -i "s|-l/|/|g" "$pc_file"

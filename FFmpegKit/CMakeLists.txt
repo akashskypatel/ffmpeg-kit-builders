@@ -313,6 +313,12 @@ elseif(WIN32)
             "-mstackrealign"
             "-mpreferred-stack-boundary=4"
         )
+
+        if(BUILD_TESTS)
+            # ffmpegkit_tests uses C++ internals and av_log, which the
+            # dllexport-annotated C API alone does not export (tests only).
+            target_link_options(ffmpegkit PRIVATE "-Wl,--export-all-symbols")
+        endif()
     endif()
 elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
     target_compile_definitions(ffmpegkit PRIVATE TARGET_OS_LINUX _FORTIFY_SOURCE=2)
@@ -609,7 +615,6 @@ if(BUILD_SHARED_LIBS)
         if(MINGW)
             target_link_libraries(ffmpegkit PRIVATE 
                 "-Wl,--start-group"
-                "${PTW32_STATIC_LIB}"
                 ${BUNDLE_LIBRARIES}
                 "pthread"
                 "ws2_32" 

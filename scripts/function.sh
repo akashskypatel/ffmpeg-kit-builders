@@ -760,21 +760,6 @@ setup_windows_environment() {
     cross_windres
 }
 
-find_windows_static_pthread_win32() {
-    local candidate=""
-
-    for candidate in \
-        "${dependency_install_prefix:-}/lib/libpthreadGC3.a" \
-        "${dependency_install_prefix:-}/lib/libpthreadGCE3.a"; do
-        if [[ -f "$candidate" ]]; then
-            readlink -f "$candidate" 2>/dev/null || printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    return 1
-}
-
 setup_linux_environment() {
     export PATCHDIR="$SCRIPTDIR/linux/patches"
     export dependency_install_prefix="$work_dir/libraries" # dependencies
@@ -4901,7 +4886,7 @@ check_ffmpeg() {
 }
 
 build_ffmpeg() {
-  iswindows && run_valid_function build_pthread_win32
+  iswindows && remove_stale_pthread_win32
   if ! truthy "$force_ffmpeg"; then
     if check_ffmpeg; then
       echo "INFO: ffmpeg is already built. Skipping build." >>"${LOG_FILE}"
@@ -4977,14 +4962,13 @@ configure_ffmpeg() {
     export AS="$(xcrun --sdk "$toolchain_sys" --find clang)"
   fi
   if iswindows; then
-    export LDFLAGS="$LDFLAGS -Wl,-Bstatic -l:libpthreadGC3.a"
+    export LDFLAGS="$LDFLAGS -Wl,-Bstatic -l:libwinpthread.a"
     export CFLAGS="$CFLAGS -mstackrealign"
     export LD=${cross_prefix}gcc # ld weirdness with windows
 	  init_options+=" --target-os=mingw32"
     # init_options+=" --enable-w32threads"
     init_options+=" --disable-w32threads"
     init_options+=" --enable-pthreads"
-    init_options+=" --extra-cflags=\" -DPTW32_STATIC_LIB \""
     init_options+=" --disable-filter=gfxcapture"
     init_options+=" --extra-ldflags=\" -L${deps_install_prefix}/lib \""
     init_options+=" --disable-programs"
@@ -5094,7 +5078,7 @@ configure_ffmpeg() {
 	  init_options+=" --extra-cflags=\" -pipe \""
     init_options+=" --extra-ldflags=\" $stdcpp_path $stdgcc_path \""
     init_options+=" --extra-cflags=\" $extra_ffmpeg_c_flags \""
-    add_extra_libs "$stdcpp_path -l:libpthreadGC3.a"
+    add_extra_libs "$stdcpp_path -l:libwinpthread.a"
     init_options+=" --extra-cflags=\" -Wno-pedantic -Wno-cpp -Wno-variadic-macros \""
   fi
 

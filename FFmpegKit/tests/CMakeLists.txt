@@ -5,6 +5,7 @@ add_executable(ffmpegkit_tests
     callback_lock_test.cpp
     pthread_failure_test.cpp
     stress_test.cpp
+    thread_join_test.cpp
     wrapper_callback_state_test.cpp
     session_id_callback_test.cpp
     wasm_callback_dispatcher_test.cpp

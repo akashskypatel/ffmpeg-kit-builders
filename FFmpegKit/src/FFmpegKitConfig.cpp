@@ -1857,9 +1857,16 @@ void ffmpegkit::FFmpegKitConfig::disableRedirection() {
   // file-scope variable
   if (callbackThread != 0) {
 #ifdef _WIN32
-    // Windows implementation
-    WaitForSingleObject((HANDLE)callbackThread, 5000);
-    CloseHandle((HANDLE)callbackThread);
+    // winpthreads provides no pthread_timedjoin_np. The worker leaves its loop
+    // once redirectionEnabled is cleared and callbackNotify() has woken it.
+    int rc = pthread_equal(callbackThread, pthread_self())
+                 ? pthread_detach(callbackThread)
+                 : pthread_join(callbackThread, nullptr);
+    if (rc != 0) {
+      std::cout << "[" << getCurrentTimeStamp()
+                << "] [ffmpeg-kit] [WARNING] Failed to join callback thread: "
+                << rc << std::endl;
+    }
 #else
     // Standard Linux/GLIBC
     struct timespec ts;
