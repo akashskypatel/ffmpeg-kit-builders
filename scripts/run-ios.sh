@@ -429,7 +429,7 @@ build_liblcevc_dec() {
   # https://github.com/v-novaltd/LCEVCdec
   local lib="liblcevc"
   local repo="https://github.com/v-novaltd/LCEVCdec"
-  local repo_ver="4.0.4"
+  local repo_ver="4.2.0"
   change_dir "$src_dir"
   disable_git_lfs_and_checkout "$repo" "$src_dir/$lib" "$repo_ver"
   change_dir "$src_dir/$lib/build" 1

@@ -19,6 +19,19 @@
 - Added native thread-join regression tests, including an in-library join
   round trip and repeated JPEG extraction with thread-count checks.
 
+### Fixed — FFmpeg 9.0.3 Tool Integration
+
+Merged upstream `fftools` fixes from FFmpeg 9.0.2 to 9.0.3 into the FFmpegKit native source layer.
+
+- **FFmpeg:** Prevent input stream corruption when the standard input file descriptor is closed.
+- **Filters:** Correct subtitle frame buffering, error propagation, end-of-file handling, filter input closure, and fallback parameter validation.
+- **Muxer:** Prevent integer overflow during timestamp correction.
+- **FFplay:** Correct frequency component handling during audio visualization.
+- **FFprobe:** Add film grain component labels and reject unsupported filter graph output formats.
+- **Synchronization queue:** Correct audio frame timestamp calculations during queue overflow detection.
+
+Preserve existing FFmpegKit-specific modifications and source file permissions.
+
 ## Version 0.11.2
 
 - Expanded WebAssembly support for library builds and runtime integration.
