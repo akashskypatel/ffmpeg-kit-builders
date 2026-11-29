@@ -479,7 +479,7 @@ elseif(APPLE)
 
     target_link_options(ffmpegkit PRIVATE
         "-v"
-        "-ld_classic"
+        # "-ld_classic"
         "-Wl,-w"
         "-Wl,-dead_strip"
         "-Wl,-twolevel_namespace"
