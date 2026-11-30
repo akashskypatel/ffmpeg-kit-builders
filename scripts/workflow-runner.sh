@@ -779,12 +779,26 @@ for combo in "${workflow_target_combos[@]}"; do
       if [[ ${start_building} == "true" ]]; then
         ((++workflow_step_number))
         print_workflow_progress "$workflow_step_number" "$workflow_step_total" "$combo" "$build"
+        if [[ -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+          if run_with_runner_shell ./scripts/workflow-get-deps.sh "$platform" "$arch" "$build" --self; then
+            echo "Prepared $build for $combo from dependency batch"
+            continue
+          fi
+          echo "::notice::No reusable dependency archive for $build on $combo; building locally"
+        fi
         echo "Running $build for $combo"
         step_runner_args=("${runner_args[@]}" --build-only="$build")
         [[ "$workflow_mode" != "ffmpeg_bundle" ]] && step_runner_args+=(--upload-deps)
         if ! run_with_runner_shell ./runner.sh "${step_runner_args[@]}"; then
           echo "::error::Failed to run $build for $combo"
           exit 1
+        fi
+        if [[ -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+          seen_steps_file="${WORKFLOW_SEEN_STEPS_FILE:-${GITHUB_WORKSPACE:-${repo_root}}/workflow-seen-steps.log}"
+          mkdir -p "$(dirname "$seen_steps_file")"
+          if ! grep -Fxq "$combo:$build" "$seen_steps_file" 2>/dev/null; then
+            printf '%s\n' "$combo:$build" >> "$seen_steps_file"
+          fi
         fi
         if [[ "$workflow_mode" != "ffmpeg_bundle" ]]; then
           cleanup_combo_libraries "$platform" "$arch"

@@ -256,7 +256,21 @@ for dependency in "${dependency_items[@]}"; do
 
 		staging_dir="$(mktemp -d)"
 		echo "Unzipping archive: $archive_path to $staging_dir"
-		unzip -oq "$archive_path" -d "$staging_dir"
+		# Use the native ZIP-capable libarchive extractor on macOS to
+		# preserve symbolic links without disabling archive path checks.
+		if [[ "$(uname -s)" == "Darwin" ]]; then
+			extract_cmd=(/usr/bin/tar -xf "$archive_path" -C "$staging_dir")
+		else
+			extract_cmd=(unzip -oq "$archive_path" -d "$staging_dir")
+		fi
+		if ! "${extract_cmd[@]}"; then
+			echo "Failed to extract dependency artifact: ${asset_name}" >&2
+			rm -rf "$staging_dir" "$download_dir"
+			if [[ "$mode" == "--self" && -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+				rm -f "$cached_archive"
+			fi
+			exit 3
+		fi
 		echo "Archive extracted successfully"
 
 		if [[ "$repo_root" != "/__w/${repo_name}/${repo_name}" &&
@@ -268,13 +282,12 @@ for dependency in "${dependency_items[@]}"; do
 					gsed -e 's/[\/&|]/\\&/g'
 			)"
 
-			find "$staging_dir" -type f -exec grep -Il --null . {} + |
-				xargs -0 gsed -i \
+			find "$staging_dir" -type f -exec grep -Iq . {} \; -exec gsed -i \
 					-e "s|/__w/${repo_name}/${repo_name}|${repo_root_sed}|g" \
 					-e "s|/Users/runner/work/${repo_name}/${repo_name}|${repo_root_sed}|g" \
-					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g"
+					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g" {} +
 			
-			find "${workspace}/prebuilt/${platform}-${arch}" -type l -print0 | while IFS= read -r -d '' link; do
+			find "$staging_dir" -type l -print0 | while IFS= read -r -d '' link; do
 				old_target=$(readlink "$link")
 				
 				new_target=$(echo "$old_target" | gsed \
@@ -283,7 +296,7 @@ for dependency in "${dependency_items[@]}"; do
 					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g")
 				
 				if [ "$old_target" != "$new_target" ]; then
-					ln -sf "$new_target" "$link"
+					ln -sfn "$new_target" "$link"
 				fi
 			done
 		fi
