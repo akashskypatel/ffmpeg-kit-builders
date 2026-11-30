@@ -353,6 +353,16 @@ build_runner_args() {
       esac
     done < <(read_workflow_bundles)
 
+    if [[ "$workflow_mode" == "ffmpeg_bundle" ]]; then
+      # VALID_BUNDLES is ordered from the largest dependency set to the smallest.
+      for bundle in "${VALID_BUNDLES[@]}"; do
+        if contains_csv_value "$WORKFLOW_BUNDLES" "$bundle"; then
+          selected_bundles=("$bundle")
+          break
+        fi
+      done
+    fi
+
     for bundle in "${selected_bundles[@]}"; do
       [[ -z "$bundle" ]] && continue
       if [[ "$omit_base" == true && ( "$bundle" == "base" || "$bundle" == "debug" ) ]]; then
@@ -713,6 +723,16 @@ for raw_platform in "${selected_platforms[@]}"; do
   done
 done
 
+# The cache is scoped to one target's dependency preparation phase.
+unset WORKFLOW_DEPENDENCY_DOWNLOAD_DIR
+cleanup_dependency_download_dir() {
+  if [[ -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+    rm -rf "$WORKFLOW_DEPENDENCY_DOWNLOAD_DIR"
+    unset WORKFLOW_DEPENDENCY_DOWNLOAD_DIR
+  fi
+}
+trap cleanup_dependency_download_dir EXIT
+
 for combo in "${workflow_target_combos[@]}"; do
     platform="${combo%-*}"
     arch="${combo#*-}"
@@ -736,6 +756,15 @@ for combo in "${workflow_target_combos[@]}"; do
     read -ra workflow_build_steps <<< "$WORKFLOW_BUILD_STEPS"
     workflow_step_total="$(count_workflow_steps_to_run "${workflow_build_steps[@]}")"
     echo "::notice::High-level build plan for $combo: $workflow_step_total step(s) to run from WORKFLOW_BUILD_STEPS"
+
+    if [[ "$workflow_mode" == "ffmpeg_bundle" && "${WORKFLOW_FORCE_SELF}" != "true" && -n "$WORKFLOW_BUILD_STEPS" ]]; then
+      WORKFLOW_DEPENDENCY_DOWNLOAD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/workflow-dependency-batch.XXXXXX")"
+      export WORKFLOW_DEPENDENCY_DOWNLOAD_DIR
+      if ! run_with_runner_shell ./scripts/workflow-get-deps.sh "$platform" "$arch" "$WORKFLOW_BUILD_STEPS" --batch; then
+        echo "::warning::Batch download failed for $combo; falling back to individual dependency downloads"
+        cleanup_dependency_download_dir
+      fi
+    fi
 
     start_building=true
     found_build_from=false
@@ -764,6 +793,8 @@ for combo in "${workflow_target_combos[@]}"; do
         sudo rm -rf "${GITHUB_WORKSPACE}/prebuilt/src"
       fi
     done
+
+    cleanup_dependency_download_dir
 
     if [[ -n "${WORKFLOW_BUILD_FROM:-}" && "$found_build_from" != "true" ]]; then
       echo "::notice::build_from step not found in workflow build steps for $combo: $WORKFLOW_BUILD_FROM" >&2
