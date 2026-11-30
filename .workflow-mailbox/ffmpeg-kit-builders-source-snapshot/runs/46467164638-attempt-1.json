@@ -1,0 +1,27 @@
+{
+  "schema_version": "1",
+  "workflow_key": "ffmpeg-kit-builders-source-snapshot",
+  "workflow": "FFmpegKit Builders Source Snapshot",
+  "repository": "akashskypatel/ffmpeg-kit-builders",
+  "event": "workflow_dispatch",
+  "event_sha": "69bcfe0169fcad4f1d04175b9c6a98ccc16790c3",
+  "source_sha": "d744d9a6179a47f4a7d3061f112bd60b35b403b4",
+  "source_ref": "d744d9a6179a47f4a7d3061f112bd60b35b403b4",
+  "run_id": 46467164638,
+  "run_attempt": 1,
+  "run_url": "https://github.com/akashskypatel/ffmpeg-kit-builders/actions/runs/46467164638",
+  "result": "success",
+  "summary": "Repository source snapshot for the requested frozen implementation source.",
+  "artifacts": [
+    {
+      "id": "15402370420",
+      "name": "ffmpeg-kit-builders-source-snapshot-46467164638",
+      "artifact_url": "https://github.com/akashskypatel/ffmpeg-kit-builders/actions/runs/46467164638/artifacts/15402370420",
+      "archive_download_url": "https://github.com/akashskypatel/ffmpeg-kit-builders/actions/runs/46467164638/artifacts/15402370420",
+      "digest": "b07fa7a71e0198ecda4b4aeb52a5a1759a1eab9e921c6ef4486d7bab5348e29b",
+      "expired": false,
+      "expires_at": null
+    }
+  ],
+  "published_at": "2026-11-30T16:54:26Z"
+}
