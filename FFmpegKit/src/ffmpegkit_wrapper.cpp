@@ -87,6 +87,20 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     }
     return TRUE;
 }
+
+// winpthreads raises 0x406D1388 (EXCEPTION_SET_THREAD_NAME) from
+// pthread_setname_np, and its own vectored handler is never registered when
+// winpthreads is linked statically into this DLL (its TLS callback runs
+// before our constructors). Swallow the exception ourselves so attached
+// debuggers don't kill the process (issue #49).
+static LONG WINAPI setname_exception_handler(PEXCEPTION_POINTERS pointers) {
+  return pointers->ExceptionRecord->ExceptionCode == 0x406D1388
+             ? EXCEPTION_CONTINUE_EXECUTION
+             : EXCEPTION_CONTINUE_SEARCH;
+}
+__attribute__((constructor)) static void register_setname_handler() {
+  AddVectoredExceptionHandler(1, setname_exception_handler);
+}
 // Note: Link with -ldbghelp
 #elif defined(__ANDROID__)
 #include <android/log.h>
