@@ -5445,6 +5445,14 @@ configure_ffmpeg() {
 
 	do_configure "$init_options$config_options$postpend_configure_opts" "$env_overrides ./configure" "$(get_ffmpeg_directory)" 1 || exit_message 1 "configure_ffmpeg: unable to configure ffmpeg. see $LOG_FILE for details."
 
+  if iswindows; then
+    # winpthreads' pthread_setname_np raises 0x406D1388 whenever a debugger is
+    # attached, and the handler that swallows it is never registered when
+    # winpthreads is linked statically into a DLL. Thread names are cosmetic, so
+    # keep FFmpeg from setting them on Windows (issue #49).
+    gsed -i 's/^#define HAVE_PTHREAD_SETNAME_NP 1$/#define HAVE_PTHREAD_SETNAME_NP 0/' "${ffmpeg_source_dir}/config.h"
+  fi
+
 	echo -e "INFO: Done configuering ffmpeg" | tee -a "$LOG_FILE"
 }
 
