@@ -115,13 +115,31 @@ remove_stale_pthread_win32() {
   rm -f "${prefix}"/lib/libpthreadGC3* "${prefix}"/lib/libpthreadGCE3* \
     "${prefix}"/bin/libpthreadGC3*.dll "${prefix}"/bin/libpthreadGCE3*.dll \
     "${prefix}"/lib/pkgconfig/pthreadGC3.pc "${prefix}"/lib/pkgconfig/pthreadGCE3.pc \
-    "${prefix}"/lib/pkgconfig/pthreadwin32.pc
+    "${prefix}"/lib/pkgconfig/pthreadwin32.pc \
+    "${prefix}"/lib/pkgconfig/pthreadwin32.pc.bak
+}
+
+# FFmpeg configured for pthreads4w (pthread-win32) is ABI-incompatible with the
+# MinGW-w64 winpthreads runtime libffmpegkit links: its pthread_t is a 16-byte
+# struct and every pthread_join silently fails (issue #49). Returns 0 if the
+# FFmpeg install prefix $1 was built that way.
+ffmpeg_prefix_uses_pthread_win32() {
+  local prefix="$1" f
+  for f in "${prefix}/include/config.h" "${prefix}/lib/libavutil.a" "${prefix}/lib/libavcodec.a"; do
+    if [[ -f "$f" ]] && grep -aqE 'PTW32_STATIC_LIB|pthreadGC3' "$f"; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 configure_ffmpeg_kit() {
 	echo -e "INFO: Configuring ffmpeg kit" | tee -a "$LOG_FILE"
 	local type_postfix="$build_ffmpeg_kit_type"
-	
+
+	if ffmpeg_prefix_uses_pthread_win32 "$ffmpeg_install_prefix"; then
+		exit_message 1 "FFmpeg at ${ffmpeg_install_prefix} was built with pthread-win32 (PTW32/pthreadGC3), which is incompatible with winpthreads. Rebuild FFmpeg (e.g. with -ff) before building ffmpeg-kit."
+	fi
 	iswindows && fix_pkgconfig_flags
 
 	if truthy "$force_kit"; then
