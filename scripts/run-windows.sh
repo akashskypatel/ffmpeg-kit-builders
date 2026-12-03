@@ -22,58 +22,6 @@ fi
 #                        WINDOWS FFMPEG BUILD PRIMARY DEPENDENCIES
 #
 #===============================================================================================
-build_pthread_win32() {
-  local repo="https://github.com/GerHobbelt/pthread-win32"
-  local lib="pthread-win32"
-  local repo_ver="version-3.1.0-release"
-	change_dir "$src_dir" || exit_message 1 "Failed change_dir"
-	do_git_checkout "$repo" "$src_dir/$lib" "$repo_ver" || exit_message 1 "Failed git_checkout"
-  change_dir "$src_dir/$lib" || exit_message 1 "Failed change_dir"
-  cp -f "CMakeLists.txt" "CMakeLists.txt.bak" || exit_message 1 "Failed copy_path"
-  apply_patch "$PATCHDIR/pthreads-win32_cmake.patch" || exit_message 1 "Failed apply_patch"
-  sed -i '1{/^#ifdef __cplusplus/!{i\
-#ifdef __cplusplus\
-#include <exception>\
-#endif
-}}' pthread.c || exit_message 1 "Failed sed pthread.c"
-  sed -i 's/ terminate ();/std::terminate();/g' ptw32_callUserDestroyRoutines.c || exit_message 1 "Failed sed ptw32_callUserDestroyRoutines.c"
-	change_dir "$src_dir/$lib/build" 1 || exit_message 1 "Failed change_dir"
-  local cmake_args="-DTARGET_ARCH=$host_arch \
--DCMAKE_CXX_STANDARD=11 \
--DCMAKE_CXX_FLAGS=\"-fpermissive\" \
--DCMAKE_C_FLAGS=\"-DPTW32_STATIC_LIB -DPTW32_BUILD_INLINED -fcommon\""
-  do_cmake_from_build_dir "$src_dir/$lib" "$cmake_args" || exit_message 1 "Failed do_cmake_from_build_dir"
-  do_make_and_make_install || exit_message 1 "Failed do_make_and_make_install"
-	change_dir "$src_dir" || exit_message 1 "Failed change_dir"
-  export PTW32_PATH="$dependency_install_prefix"
-  pthread_static_lib="$(find_windows_static_pthread_win32)" || exit_message 1 "Failed to locate installed pthread-win32 static library"
-  pthread_static_name="$(basename "$pthread_static_lib")"
-
-  if [[ -f "$pthread_gc3_lib" ]]; then
-    generate_pkg_config -o="$install_pkgconfig_dir/pthreadGC3.pc" \
-      -i="$dependency_install_prefix" \
-      -v="3.1.0" \
-      -n="PthreadGC3" \
-      -d="PthreadGC3 from PthreadWin32 library" \
-      -l="$pthread_gc3_lib" > >(redirect_output) 2>&1
-  fi
-
-  if [[ -f "$pthread_gce3_lib" ]]; then
-    generate_pkg_config -o="$install_pkgconfig_dir/pthreadGCE3.pc" \
-      -i="$dependency_install_prefix" \
-      -v="3.1.0" \
-      -n="PthreadGCE3" \
-      -d="PthreadGCE3 from PthreadWin32 library" \
-      -l="$pthread_gce3_lib" > >(redirect_output) 2>&1
-  fi
-
-  generate_pkg_config -o="$install_pkgconfig_dir/pthreadwin32.pc" \
-    -i="$dependency_install_prefix" \
-    -v="3.1.0" \
-    -n="PthreadWin32" \
-    -d="PthreadWin32 library (${pthread_static_name})" \
-    -l="$pthread_static_lib" > >(redirect_output) 2>&1
-}
 build_dlfcn() {
   # vcpkg https://vcpkg.io/en/package/dlfcn-win32
   local repo="https://github.com/dlfcn-win32/dlfcn-win32"
@@ -5126,7 +5074,7 @@ CFLAGS=\"$CFLAGS\"" "" "minimal"
 build_libsvtjpegxs() {
   local lib="libsvtjpegxs"
   local repo="https://github.com/OpenVisualCloud/SVT-JPEG-XS"
-  local repo_ver="main"
+  local repo_ver="v0.10.0"
   change_dir "$src_dir"
   do_git_checkout "$repo" "$src_dir/$lib" "$repo_ver"
   change_dir "$src_dir/$lib/build" 1

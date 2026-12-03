@@ -1,5 +1,35 @@
 # FFmpegKit Changelog
 
+## Version 0.11.3
+
+- Fixed Windows `pthread_join()` failures (ESRCH) and the resulting worker
+  thread leaks and access violations (ffmpeg-kit-extended issue #49). Windows
+  builds compiled FFmpeg and FFmpegKit against the pthreads4w (pthread-win32)
+  header, where `pthread_t` is a 16-byte struct, but linked MinGW-w64
+  winpthreads, where `pthread_t` is an 8-byte integer. Windows builds now use
+  winpthreads exclusively; pthreads4w is no longer built or linked, and stale
+  pthreads4w headers and libraries are removed from the dependency prefix.
+- Removed the Windows scheduler fallback that reported a failed worker join as
+  success. A failed join now marks the scheduler stop as failed and quarantines
+  the runtime.
+- Fixed Windows callback-thread shutdown, which passed a `pthread_t` to
+  `WaitForSingleObject()`/`CloseHandle()`; it now joins the thread.
+- Removed the pthreads4w `pthread_t` compatibility wrapper and the duplicate
+  clock, sleep and timed-wait definitions that winpthreads already provides.
+- Added native thread-join regression tests, including an in-library join
+  round trip and repeated JPEG extraction with thread-count checks.
+
+### Fixed — FFmpeg 9.0.3 Tool Integration
+
+Merged upstream `fftools` fixes from FFmpeg 9.0.2 to 9.0.3 into the FFmpegKit native source layer.
+
+- **FFmpeg:** Prevent input stream corruption when the standard input file descriptor is closed.
+- **Filters:** Correct subtitle frame buffering, error propagation, end-of-file handling, filter input closure, and fallback parameter validation.
+- **Muxer:** Prevent integer overflow during timestamp correction.
+- **FFplay:** Correct frequency component handling during audio visualization.
+- **FFprobe:** Add film grain component labels and reject unsupported filter graph output formats.
+- **Synchronization queue:** Correct audio frame timestamp calculations during queue overflow detection.
+
 ## Version 0.11.2
 
 - Expanded WebAssembly support for library builds and runtime integration.

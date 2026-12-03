@@ -400,6 +400,22 @@ FFMPEG_KIT_C_EXPORT void ffmpeg_kit_debug_print_stack();
  */
 FFMPEG_KIT_C_EXPORT void
 ffmpeg_kit_test_emit_unattributed_log(const char *message);
+
+/**
+ * Creates a joinable pthread that sleeps for worker_delay_ms and returns
+ * 0x5A17, then joins it from the calling thread after join_delay_ms.
+ *
+ * Test-only helper that exercises pthread_create/pthread_join inside the
+ * library, used to detect joins that fail on Windows.
+ *
+ * @param worker_delay_ms milliseconds the worker sleeps before returning
+ * @param join_delay_ms milliseconds the caller waits before joining
+ * @param worker_result receives the worker's return value on success, or 0
+ *        (may be NULL)
+ * @return 0 on success, otherwise the pthread_create/pthread_join error code
+ */
+FFMPEG_KIT_C_EXPORT int ffmpeg_kit_test_pthread_join_roundtrip(
+    int worker_delay_ms, int join_delay_ms, intptr_t *worker_result);
 #endif
 /**
  * Sets the log callback for the specified FFmpeg session.

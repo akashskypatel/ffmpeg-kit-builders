@@ -22,7 +22,7 @@ repo_root="$(cd "$script_dir/.." && pwd)"
 SCRIPTDIR="${SCRIPTDIR:-$script_dir}"
 
 if [[ $# -lt 3 || $# -gt 4 ]]; then
-	echo "Usage: $0 <platform> <arch> <workflow_name|artifact_pattern> [--self|--artifact|--artifact-pattern]" >&2
+	echo "Usage: $0 <platform> <arch> <workflow_name|artifact_pattern> [--self|--artifact|--artifact-pattern|--batch]" >&2
 	exit 2
 fi
 
@@ -114,6 +114,35 @@ fi
 # shellcheck source=/dev/null
 source "$deps_file"
 
+# Download the dependency ZIPs together. The existing self-artifact path
+# extracts them in build order, including when a missing step must build locally.
+if [[ "$mode" == "--batch" ]]; then
+	batch_dir="${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:?Batch download directory is required}"
+	read -r -a dependency_items <<< "$workflow_name"
+	declare -a patterns=()
+	declare -A queued=()
+	for dependency in "${dependency_items[@]}"; do
+		if [[ "$dependency" != build_* ]]; then
+			echo "Invalid dependency build step: $dependency" >&2
+			exit 2
+		fi
+		if [[ -n "${queued[$dependency]:-}" ]] || workflow_step_seen "${platform}-${arch}:${dependency}" "$dependency"; then
+			continue
+		fi
+		queued["$dependency"]=1
+		patterns+=(--pattern "${platform}-${arch}-${dependency#build_}.zip")
+	done
+	if [[ ${#patterns[@]} -gt 0 ]]; then
+		echo "Downloading dependency assets for ${platform}-${arch} in one batch"
+		if ! github_gh release download "${platform}-${arch}-deps" --repo "$repo" \
+			"${patterns[@]}" --dir "$batch_dir" --clobber >>"$LOG_FILE" 2>&1; then
+			echo "Failed to download dependency batch for ${platform}-${arch}" >&2
+			exit 3
+		fi
+	fi
+	exit 0
+fi
+
 if [[ "$mode" == "--artifact-pattern" ]] && truthy "$build_force"; then
 	echo "Force rebuild requested; skipping self dependency release lookup for ${workflow_name} on ${platform}-${arch}"
 	exit 4
@@ -164,7 +193,18 @@ for dependency in "${dependency_items[@]}"; do
 	echo "Fetching from release '${release_name}' (${release_tag}) using asset pattern '${asset_pattern}'"
 
 	download_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/workflow-get-deps.XXXXXX")"
-	if ! github_gh release download "$release_tag" \
+	if [[ "$mode" == "--self" && -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+		# Link just this asset into the existing per-step staging directory.
+		# A missing asset returns the same status as an unsuccessful download.
+		cached_archive="${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR}/${asset_pattern}"
+		if [[ ! -s "$cached_archive" ]]; then
+			echo "Dependency artifact is not available in batch: ${asset_pattern}" >&2
+			rm -rf "$download_dir"
+			exit 3
+		fi
+		echo "Using cached dependency artifact: $asset_pattern"
+		ln -s "$cached_archive" "$download_dir/$asset_pattern"
+	elif ! github_gh release download "$release_tag" \
 		--repo "$repo" \
 		--pattern "$asset_pattern" \
 		--dir "$download_dir" >>"$LOG_FILE" 2>&1; then
@@ -216,7 +256,21 @@ for dependency in "${dependency_items[@]}"; do
 
 		staging_dir="$(mktemp -d)"
 		echo "Unzipping archive: $archive_path to $staging_dir"
-		unzip -oq "$archive_path" -d "$staging_dir"
+		# Use the native ZIP-capable libarchive extractor on macOS to
+		# preserve symbolic links without disabling archive path checks.
+		if [[ "$(uname -s)" == "Darwin" ]]; then
+			extract_cmd=(/usr/bin/tar -xf "$archive_path" -C "$staging_dir")
+		else
+			extract_cmd=(unzip -oq "$archive_path" -d "$staging_dir")
+		fi
+		if ! "${extract_cmd[@]}"; then
+			echo "Failed to extract dependency artifact: ${asset_name}" >&2
+			rm -rf "$staging_dir" "$download_dir"
+			if [[ "$mode" == "--self" && -n "${WORKFLOW_DEPENDENCY_DOWNLOAD_DIR:-}" ]]; then
+				rm -f "$cached_archive"
+			fi
+			exit 3
+		fi
 		echo "Archive extracted successfully"
 
 		if [[ "$repo_root" != "/__w/${repo_name}/${repo_name}" &&
@@ -228,13 +282,12 @@ for dependency in "${dependency_items[@]}"; do
 					gsed -e 's/[\/&|]/\\&/g'
 			)"
 
-			find "$staging_dir" -type f -exec grep -Il --null . {} + |
-				xargs -0 gsed -i \
+			find "$staging_dir" -type f -exec grep -Iq . {} \; -exec gsed -i \
 					-e "s|/__w/${repo_name}/${repo_name}|${repo_root_sed}|g" \
 					-e "s|/Users/runner/work/${repo_name}/${repo_name}|${repo_root_sed}|g" \
-					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g"
+					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g" {} +
 			
-			find "${workspace}/prebuilt/${platform}-${arch}" -type l -print0 | while IFS= read -r -d '' link; do
+			find "$staging_dir" -type l -print0 | while IFS= read -r -d '' link; do
 				old_target=$(readlink "$link")
 				
 				new_target=$(echo "$old_target" | gsed \
@@ -243,7 +296,7 @@ for dependency in "${dependency_items[@]}"; do
 					-e "s|/Users/runner/${repo_name}/${repo_name}|${repo_root_sed}|g")
 				
 				if [ "$old_target" != "$new_target" ]; then
-					ln -sf "$new_target" "$link"
+					ln -sfn "$new_target" "$link"
 				fi
 			done
 		fi

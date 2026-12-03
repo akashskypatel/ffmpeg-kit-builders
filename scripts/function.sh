@@ -760,21 +760,6 @@ setup_windows_environment() {
     cross_windres
 }
 
-find_windows_static_pthread_win32() {
-    local candidate=""
-
-    for candidate in \
-        "${dependency_install_prefix:-}/lib/libpthreadGC3.a" \
-        "${dependency_install_prefix:-}/lib/libpthreadGCE3.a"; do
-        if [[ -f "$candidate" ]]; then
-            readlink -f "$candidate" 2>/dev/null || printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    return 1
-}
-
 setup_linux_environment() {
     export PATCHDIR="$SCRIPTDIR/linux/patches"
     export dependency_install_prefix="$work_dir/libraries" # dependencies
@@ -4896,12 +4881,17 @@ check_ffmpeg() {
   pkg-config --exists libavcodec libavdevice libavfilter libavformat libavutil libswresample libswscale
   local result=$?
   export PKG_CONFIG_PATH="$old_pkg_path"
+  if [[ $result -eq 0 ]] && iswindows && ffmpeg_prefix_uses_pthread_win32 "$work_dir/$(get_ffmpeg_directory)"; then
+    echo -e "WARNING: ffmpeg at $work_dir/$(get_ffmpeg_directory) was built with pthread-win32 (PTW32/pthreadGC3), which is incompatible with winpthreads. Discarding it and rebuilding." | tee -a "$LOG_FILE"
+    remove_path -rf "$work_dir/$(get_ffmpeg_directory)"
+    return 1
+  fi
   [[ $result -eq 0 ]] && echo "INFO: ffmpeg is already built." | tee -a "$LOG_FILE"
   return $result
 }
 
 build_ffmpeg() {
-  iswindows && run_valid_function build_pthread_win32
+  iswindows && remove_stale_pthread_win32
   if ! truthy "$force_ffmpeg"; then
     if check_ffmpeg; then
       echo "INFO: ffmpeg is already built. Skipping build." >>"${LOG_FILE}"
@@ -4912,8 +4902,13 @@ build_ffmpeg() {
     sudo -E env "$SCRIPTDIR/workflow-get-deps.sh" "$host_platform" "$platform_arch" "$pattern" --artifact-pattern 2>&1 | tee -a "$LOG_FILE"
     result=${PIPESTATUS[0]}
     if [[ $result -eq 0 ]]; then
-      echo "INFO: Downloaded existing release artifact for $step. Skipping build." >>"${LOG_FILE}"
-      return 0
+      if iswindows && ffmpeg_prefix_uses_pthread_win32 "$work_dir/$(get_ffmpeg_directory)"; then
+        echo -e "WARNING: Downloaded release artifact $pattern was built with pthread-win32 (PTW32/pthreadGC3), which is incompatible with winpthreads. Discarding it and building from source instead." | tee -a "$LOG_FILE"
+        remove_path -rf "$work_dir/$(get_ffmpeg_directory)"
+      else
+        echo "INFO: Downloaded existing release artifact for $step. Skipping build." >>"${LOG_FILE}"
+        return 0
+      fi
     else
       echo "INFO: No existing release artifact found for $step. Building instead..." >>"${LOG_FILE}"
     fi
@@ -4977,16 +4972,15 @@ configure_ffmpeg() {
     export AS="$(xcrun --sdk "$toolchain_sys" --find clang)"
   fi
   if iswindows; then
-    export LDFLAGS="$LDFLAGS -Wl,-Bstatic -l:libpthreadGC3.a"
+    export LDFLAGS="$LDFLAGS -Wl,-Bstatic -l:libwinpthread.a"
     export CFLAGS="$CFLAGS -mstackrealign"
     export LD=${cross_prefix}gcc # ld weirdness with windows
 	  init_options+=" --target-os=mingw32"
     # init_options+=" --enable-w32threads"
     init_options+=" --disable-w32threads"
     init_options+=" --enable-pthreads"
-    init_options+=" --extra-cflags=\" -DPTW32_STATIC_LIB \""
     init_options+=" --disable-filter=gfxcapture"
-    init_options+=" --extra-ldflags=\" -L${deps_install_prefix}/lib \""
+    init_options+=" --extra-ldflags=\" -L${dependency_install_prefix}/lib \""
     init_options+=" --disable-programs"
   elif isandroid; then
     # unset PKG_CONFIG_PATH
@@ -5094,7 +5088,7 @@ configure_ffmpeg() {
 	  init_options+=" --extra-cflags=\" -pipe \""
     init_options+=" --extra-ldflags=\" $stdcpp_path $stdgcc_path \""
     init_options+=" --extra-cflags=\" $extra_ffmpeg_c_flags \""
-    add_extra_libs "$stdcpp_path -l:libpthreadGC3.a"
+    add_extra_libs "$stdcpp_path -l:libwinpthread.a"
     init_options+=" --extra-cflags=\" -Wno-pedantic -Wno-cpp -Wno-variadic-macros \""
   fi
 
@@ -5546,6 +5540,9 @@ install_ffmpeg() {
   fi
 	do_make "AS=\"$AS\" PREFIX=\"$ffmpeg_install_prefix\"" "${touch_postfix}" 1 || exit_message 1 "install_ffmpeg: unable to make ffmpeg. see $LOG_FILE for details."
   do_make_install "PREFIX=\"$ffmpeg_install_prefix\"" "" "${touch_postfix}" 1 || exit_message 1 "install_ffmpeg: unable to make install ffmpeg. see $LOG_FILE for details."
+  if iswindows && ffmpeg_prefix_uses_pthread_win32 "$ffmpeg_install_prefix"; then
+    exit_message 1 "install_ffmpeg: ${ffmpeg_install_prefix} was built with pthread-win32 (PTW32/pthreadGC3), which is incompatible with winpthreads (issue #49). Check for a stale pthread.h in ${dependency_install_prefix}/include."
+  fi
 
 	echo -e "INFO: Moving all binaries" | tee -a "$LOG_FILE"
 

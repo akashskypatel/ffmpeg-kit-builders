@@ -103,10 +103,43 @@ install_cross_compiler() {
 	echo -e "INFO: Done building (or already built) MinGW-w64 cross-compiler(s) successfully..." | tee -a "$LOG_FILE"
 }
 
+remove_stale_pthread_win32() {
+  # pthreads4w (pthread-win32) is no longer used on Windows; its pthread.h would
+  # shadow the MinGW winpthreads header and break the pthread ABI (issue #49).
+  local prefix="${dependency_install_prefix}"
+  if [[ -f "${prefix}/include/pthread.h" ]] && grep -q 'PTW32' "${prefix}/include/pthread.h"; then
+    echo "Removing stale pthread-win32 artifacts from ${prefix}"
+    rm -f "${prefix}/include/pthread.h" "${prefix}/include/_ptw32.h" \
+      "${prefix}/include/sched.h" "${prefix}/include/semaphore.h"
+  fi
+  rm -f "${prefix}"/lib/libpthreadGC3* "${prefix}"/lib/libpthreadGCE3* \
+    "${prefix}"/bin/libpthreadGC3*.dll "${prefix}"/bin/libpthreadGCE3*.dll \
+    "${prefix}"/lib/pkgconfig/pthreadGC3.pc "${prefix}"/lib/pkgconfig/pthreadGCE3.pc \
+    "${prefix}"/lib/pkgconfig/pthreadwin32.pc \
+    "${prefix}"/lib/pkgconfig/pthreadwin32.pc.bak
+}
+
+# FFmpeg configured for pthreads4w (pthread-win32) is ABI-incompatible with the
+# MinGW-w64 winpthreads runtime libffmpegkit links: its pthread_t is a 16-byte
+# struct and every pthread_join silently fails (issue #49). Returns 0 if the
+# FFmpeg install prefix $1 was built that way.
+ffmpeg_prefix_uses_pthread_win32() {
+  local prefix="$1" f
+  for f in "${prefix}/include/config.h" "${prefix}/lib/libavutil.a" "${prefix}/lib/libavcodec.a"; do
+    if [[ -f "$f" ]] && grep -aqE 'PTW32_STATIC_LIB|pthreadGC3' "$f"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 configure_ffmpeg_kit() {
 	echo -e "INFO: Configuring ffmpeg kit" | tee -a "$LOG_FILE"
 	local type_postfix="$build_ffmpeg_kit_type"
-	! truthy "$build_tests" && configure_ffmpeg
+
+	if ffmpeg_prefix_uses_pthread_win32 "$ffmpeg_install_prefix"; then
+		exit_message 1 "FFmpeg at ${ffmpeg_install_prefix} was built with pthread-win32 (PTW32/pthreadGC3), which is incompatible with winpthreads. Rebuild FFmpeg (e.g. with -ff) before building ffmpeg-kit."
+	fi
 	iswindows && fix_pkgconfig_flags
 
 	if truthy "$force_kit"; then
@@ -129,7 +162,7 @@ configure_ffmpeg_kit() {
 
 	export CFLAGS="${local_cflags}"
 	export CXXFLAGS="${local_cxxfalgs}"
-	export LDFLAGS="${LDFLAGS//-static /} -static-libgcc -static-libstdc++ -Wl,-Bstatic -l:libpthreadGC3.a"
+	export LDFLAGS="${LDFLAGS//-static /} -static-libgcc -static-libstdc++ -Wl,-Bstatic -l:libwinpthread.a"
 
 	local cmake_params="-DCMAKE_SYSTEM_NAME=Windows \
 -DCMAKE_C_COMPILER=$CC \
@@ -238,11 +271,6 @@ fix_pkgconfig_flags() {
 			gsed -i -E 's/-Wl,(--whole-archive|--no-whole-archive)//g; s|[[:space:]]*/[^[:space:]]*/lib([a-zA-Z0-9_+.-]+)\.a| -l\1|g' "$file"
 		fi
 	done < <(find "$ffmpeg_install_prefix/lib/pkgconfig" -name "*.pc" -print0)
-
-	local pthread_win32_static_lib=""
-	local pthread_win32_static_sed=""
-	pthread_win32_static_lib="$(find_windows_static_pthread_win32 2>/dev/null || true)"
-	pthread_win32_static_sed="${pthread_win32_static_lib//&/\\&}"
 
 	for pc_file in "$PKG_CONFIG_LIBDIR"/*.pc; do
 			gsed -i "s|-l/|/|g" "$pc_file"

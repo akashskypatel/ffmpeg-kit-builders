@@ -738,7 +738,7 @@ build_liblcevc_dec() {
   # https://github.com/v-novaltd/LCEVCdec
   local lib="liblcevc"
   local repo="https://github.com/v-novaltd/LCEVCdec"
-  local repo_ver="4.0.4"
+  local repo_ver="4.2.0"
   change_dir "$src_dir"
   disable_git_lfs_and_checkout "$repo" "$src_dir/$lib" "$repo_ver"
   change_dir "$src_dir/$lib/build" 1
@@ -4879,7 +4879,7 @@ build_libsvtjpegxs() {
   fi
   local lib="libsvtjpegxs"
   local repo="https://github.com/OpenVisualCloud/SVT-JPEG-XS"
-  local repo_ver="main"
+  local repo_ver="v0.10.0"
   change_dir "$src_dir"
   do_git_checkout "$repo" "$src_dir/$lib" "$repo_ver"
   change_dir "$src_dir/$lib/build" 1
