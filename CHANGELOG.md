@@ -30,8 +30,6 @@ Merged upstream `fftools` fixes from FFmpeg 9.0.2 to 9.0.3 into the FFmpegKit na
 - **FFprobe:** Add film grain component labels and reject unsupported filter graph output formats.
 - **Synchronization queue:** Correct audio frame timestamp calculations during queue overflow detection.
 
-Preserve existing FFmpegKit-specific modifications and source file permissions.
-
 ## Version 0.11.2
 
 - Expanded WebAssembly support for library builds and runtime integration.
