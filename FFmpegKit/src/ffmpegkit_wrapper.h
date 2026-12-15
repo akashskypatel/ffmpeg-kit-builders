@@ -416,6 +416,17 @@ ffmpeg_kit_test_emit_unattributed_log(const char *message);
  */
 FFMPEG_KIT_C_EXPORT int ffmpeg_kit_test_pthread_join_roundtrip(
     int worker_delay_ms, int join_delay_ms, intptr_t *worker_result);
+
+/**
+ * Arms one forced av_assert0 failure on the next worker thread of the given
+ * kind: 1 for an ffmpeg scheduler task, 2 for an ffplay thread. The failure
+ * fires once and is then disarmed.
+ *
+ * Test-only helper used by worker_assert_test.cpp.
+ *
+ * @param target 1 for a scheduler task, 2 for an ffplay thread
+ */
+FFMPEG_KIT_C_EXPORT void ffmpeg_kit_test_arm_worker_assert(int target);
 #endif
 /**
  * Sets the log callback for the specified FFmpeg session.
@@ -486,6 +497,15 @@ FFMPEG_KIT_C_EXPORT void ffmpeg_kit_test_process_wasm_callback_queue(void);
 FFMPEG_KIT_C_EXPORT void ffmpeg_kit_test_set_wasm_callback_enqueue_failures(int count);
 /** Returns the number of log payloads not yet released in a test build. */
 FFMPEG_KIT_C_EXPORT int64_t ffmpeg_kit_test_get_log_payload_outstanding(void);
+/**
+ * Adds a log entry to the history of the session with the given ID. The entry
+ * is created inside the library, so the test does not hand the library a
+ * std::shared_ptr made by its own C++ runtime (the library links libstdc++
+ * privately). Returns 0, or -1 when no such session exists.
+ */
+FFMPEG_KIT_C_EXPORT int ffmpeg_kit_test_add_session_log(int64_t session_id,
+                                                        int32_t level,
+                                                        const char *message);
 #endif
 
 
@@ -970,6 +990,93 @@ ffplay_kit_session_set_volume(FFplaySessionHandle session, double volume);
 FFMPEG_KIT_C_EXPORT double
 ffplay_kit_session_get_volume(FFplaySessionHandle session);
 
+/**
+ * Shows the chapters of the media in the FFplay session, with the chapter playing selected.
+ * Does nothing when the media has no chapters.
+ *
+ * @param session the FFplay session
+ * @return 0 when queued, or a negative AVERROR code: AVERROR(EINVAL) for an invalid session or one not yet started,
+ *         AVERROR(ENOSYS) when the build has no libass, AVERROR(EAGAIN) when too many list commands are pending.
+ *         The same applies to the other ffplay_kit_session_list_* functions.
+ */
+FFMPEG_KIT_C_EXPORT int
+ffplay_kit_session_list_show_chapters(FFplaySessionHandle session);
+
+/**
+ * Shows the files of a directory in the FFplay session.
+ *
+ * @param session the FFplay session
+ * @param dir a local directory or URL, or NULL for the directory of the media
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int
+ffplay_kit_session_list_show_files(FFplaySessionHandle session, const char *dir);
+
+/**
+ * Hides the list of the FFplay session.
+ *
+ * @param session the FFplay session
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_hide(FFplaySessionHandle session);
+
+/**
+ * Moves the selection of the list of the FFplay session.
+ *
+ * @param session the FFplay session
+ * @param delta the number of rows to move, negative upwards
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_move(FFplaySessionHandle session, int delta);
+
+/**
+ * Chooses the selected row of the list of the FFplay session: seeks to the chapter, plays the file or lists the
+ * directory.
+ *
+ * @param session the FFplay session
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_choose(FFplaySessionHandle session);
+
+/**
+ * Appends text to the search of the list of the FFplay session. The list must be shown and pinned.
+ *
+ * @param session the FFplay session
+ * @param text the text, not NULL
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_search(FFplaySessionHandle session, const char *text);
+
+/**
+ * Handles a tap on the list of the FFplay session. A tap on a row chooses it.
+ *
+ * @param session the FFplay session
+ * @param x the x coordinate in pixels of the rendered frame
+ * @param y the y coordinate in pixels of the rendered frame
+ * @return 0 when queued, or a negative AVERROR code
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_tap(FFplaySessionHandle session, int x, int y);
+
+/**
+ * Returns whether the list of the FFplay session is visible.
+ *
+ * @param session the FFplay session
+ * @return 1 if visible, 0 if not, or a negative AVERROR code for an invalid session
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_list_is_visible(FFplaySessionHandle session);
+
+/**
+ * Copies the name of the input the FFplay session is playing. The name changes when the list replaces the input.
+ *
+ * @param session the FFplay session
+ * @param buffer the buffer to copy the name into, may be NULL when buffer_size is 0
+ * @param buffer_size the size of buffer
+ * @return the length of the name, as snprintf() returns it, or a negative AVERROR code for an invalid session or one
+ *         not yet started
+ */
+FFMPEG_KIT_C_EXPORT int ffplay_kit_session_get_current_input(FFplaySessionHandle session, char *buffer,
+                                                             size_t buffer_size);
+
 /* FFplayKit Global Proxies */
 
 /**
@@ -1210,6 +1317,12 @@ ffmpeg_kit_config_set_environment_variable(const char *name, const char *value);
 
 /**
  * Ignores the given signal for FFmpegKit.
+ *
+ * Kept for compatibility; it has no effect. FFmpegKit never installs or
+ * changes process signal handlers, so every signal is already left to the
+ * host application. SIGPIPE from writes made by FFmpegKit is blocked on the
+ * threads that make them, so such writes fail with an error instead of
+ * raising the signal.
  *
  * @param signal the signal to ignore
  */

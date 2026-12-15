@@ -31,6 +31,7 @@
 #include "cmdutils.h"
 #include "ffmpeg_sched.h"
 #include "ffmpeg_utils.h"
+#include "ffmpegkit_sigpipe.h"
 #include "sync_queue.h"
 #include "thread_queue.h"
 
@@ -291,6 +292,8 @@ struct Scheduler {
     unsigned         nb_mux_done;
     unsigned            task_failed;
     atomic_int          stop_failed;
+    // FFmpegKit: set when a lock-held helper hit an impossible state; sch_stop() reports it
+    atomic_int          internal_error;
     pthread_mutex_t     finish_lock;
     pthread_cond_t      finish_cond;
 
@@ -424,7 +427,7 @@ static int task_start(SchTask *task)
 
     av_assert0(!task->thread_running);
 
-    ret = pthread_create(&task->thread, NULL, task_wrapper, task);
+    ret = ffmpegkit_pthread_create(&task->thread, NULL, task_wrapper, task);
     if (ret) {
         av_log(task->func_arg, AV_LOG_ERROR, "pthread_create() failed: %s\n",
                strerror(ret));
@@ -1379,13 +1382,30 @@ int sch_mux_stream_ready(Scheduler *sch, unsigned mux_idx, unsigned stream_idx)
 
     pthread_mutex_lock(&sch->mux_ready_lock);
 
-    av_assert0(mux->nb_streams_ready < mux->nb_streams);
+    // FFmpegKit: error instead of assert under a held lock (mux_ready_lock)
+    if (mux->nb_streams_ready >= mux->nb_streams) {
+        pthread_mutex_unlock(&sch->mux_ready_lock);
+        return AVERROR_BUG;
+    }
 
     // this may be called during initialization - do not start
     // threads before sch_start() is called
     if (++mux->nb_streams_ready == mux->nb_streams &&
-        sch->state >= SCH_STATE_STARTED)
+        sch->state >= SCH_STATE_STARTED) {
+        // FFmpegKit: mux_init() runs muxer callbacks and asserts internally while
+        // mux_ready_lock is held. Recover here so the lock is released and the
+        // failure is returned.
+        jmp_buf mux_jmp;
+        jmp_buf *outer_jmp = ffmpeg_kit_assert_jmp_ptr;
+        ffmpeg_kit_assert_jmp_ptr = &mux_jmp;
+        if (setjmp(mux_jmp)) {
+            ffmpeg_kit_assert_jmp_ptr = outer_jmp;
+            pthread_mutex_unlock(&sch->mux_ready_lock);
+            return AVERROR_BUG;
+        }
         ret = mux_init(sch, mux);
+        ffmpeg_kit_assert_jmp_ptr = outer_jmp;
+    }
 
     pthread_mutex_unlock(&sch->mux_ready_lock);
 
@@ -1430,6 +1450,19 @@ enum {
 
 static void unchoke_for_stream(Scheduler *sch, SchedulerNode src, int flags);
 
+// FFmpegKit: the helpers below are void and run with schedule_lock held, so an
+// impossible node type cannot be returned as an error. Record it instead;
+// sch_stop() reports internal_error and sch_wait() ends the session.
+static void sch_record_internal_error(Scheduler *sch, const char *what)
+{
+    av_log(NULL, AV_LOG_ERROR, "[ffmpeg-kit] %s\n", what);
+    atomic_store(&sch->internal_error, 1);
+    pthread_mutex_lock(&sch->finish_lock);
+    sch->task_failed = 1;
+    pthread_cond_signal(&sch->finish_cond);
+    pthread_mutex_unlock(&sch->finish_lock);
+}
+
 // Unchoke any filter graphs that are downstream of this node, to prevent it
 // from getting stuck trying to push data to a full queue
 static void unchoke_downstream(Scheduler *sch, SchedulerNode *dst)
@@ -1462,7 +1495,7 @@ static void unchoke_downstream(Scheduler *sch, SchedulerNode *dst)
         }
         break;
     default:
-        av_unreachable("Invalid destination node type?");
+        sch_record_internal_error(sch, "invalid destination node type in unchoke_downstream");
         break;
     }
 }
@@ -1502,13 +1535,13 @@ static void unchoke_for_stream(Scheduler *sch, SchedulerNode src, int flags)
             src = fg->inputs[fg->best_input].src;
             continue;
         default:
-            av_unreachable("Invalid source node type?");
+            sch_record_internal_error(sch, "invalid source node type in unchoke_for_stream");
             return;
         }
     }
 }
 
-static void choke_demux(const Scheduler *sch, int demux_id, int choked)
+static void choke_demux(Scheduler *sch, int demux_id, int choked)
 {
     av_assert1(demux_id < sch->nb_demux);
     SchDemux *demux = &sch->demux[demux_id];
@@ -1532,7 +1565,7 @@ static void choke_demux(const Scheduler *sch, int demux_id, int choked)
                 tq_choke(fg->queue, choked);
             break;
         default:
-            av_unreachable("Invalid destination node type?");
+            sch_record_internal_error(sch, "invalid destination node type in choke_demux");
             break;
         }
     }
@@ -1991,9 +2024,21 @@ static int enc_open(Scheduler *sch, SchEnc *enc, const AVFrame *frame)
         av_assert0(enc->sq_idx[0] >= 0);
         sq = &sch->sq_enc[enc->sq_idx[0]];
 
+        jmp_buf sq_jmp;
+        jmp_buf *outer_jmp = ffmpeg_kit_assert_jmp_ptr;
+
         pthread_mutex_lock(&sq->lock);
 
+        // FFmpegKit: sq_frame_samples() asserts internally under sq->lock.
+        // Recover here so the lock is released and the failure is returned.
+        ffmpeg_kit_assert_jmp_ptr = &sq_jmp;
+        if (setjmp(sq_jmp)) {
+            ffmpeg_kit_assert_jmp_ptr = outer_jmp;
+            pthread_mutex_unlock(&sq->lock);
+            return AVERROR_BUG;
+        }
         sq_frame_samples(sq->sq, enc->sq_idx[1], ret);
+        ffmpeg_kit_assert_jmp_ptr = outer_jmp;
 
         pthread_mutex_unlock(&sq->lock);
     }
@@ -2052,6 +2097,17 @@ static int send_to_enc_sq(Scheduler *sch, SchEnc *enc, AVFrame *frame)
 
     pthread_mutex_lock(&sq->lock);
 
+    // FFmpegKit: the sync queue asserts internally while sq->lock is held.
+    // Recover here so a failed assert unlocks and returns AVERROR_BUG.
+    jmp_buf sq_jmp;
+    jmp_buf *outer_jmp = ffmpeg_kit_assert_jmp_ptr;
+    ffmpeg_kit_assert_jmp_ptr = &sq_jmp;
+    if (setjmp(sq_jmp)) {
+        ffmpeg_kit_assert_jmp_ptr = outer_jmp;
+        pthread_mutex_unlock(&sq->lock);
+        return AVERROR_BUG;
+    }
+
     ret = sq_send(sq->sq, enc->sq_idx[1], SQFRAME(frame));
     if (ret < 0)
         goto finish;
@@ -2091,6 +2147,7 @@ static int send_to_enc_sq(Scheduler *sch, SchEnc *enc, AVFrame *frame)
     }
 
 finish:
+    ffmpeg_kit_assert_jmp_ptr = outer_jmp;
     pthread_mutex_unlock(&sq->lock);
 
     return ret;
@@ -2440,7 +2497,11 @@ static int mux_done(Scheduler *sch, unsigned mux_idx)
 
     pthread_mutex_lock(&sch->finish_lock);
 
-    av_assert0(sch->nb_mux_done < sch->nb_mux);
+    // FFmpegKit: error instead of assert under a held lock (finish_lock)
+    if (sch->nb_mux_done >= sch->nb_mux) {
+        pthread_mutex_unlock(&sch->finish_lock);
+        return AVERROR_BUG;
+    }
     sch->nb_mux_done++;
 
     pthread_cond_signal(&sch->finish_cond);
@@ -2865,14 +2926,34 @@ static void *task_wrapper(void *arg)
     Scheduler *sch = task->parent;
     int ret;
     int err = 0;
+    jmp_buf assert_jmp;
 
     if (sch->thread_init)
         sch->thread_init(sch->thread_hook_opaque);
 
-    ret = task->func(task->func_arg);
+    // FFmpegKit: worker threads need their own recovery point for av_assert0.
+    // Without one a failed assert logs and continues into an invalid state.
+    // A recovered assert ends this task as failed with AVERROR_BUG.
+    ffmpeg_kit_assert_jmp_ptr = &assert_jmp;
+    if (setjmp(assert_jmp)) {
+        ffmpeg_kit_assert_jmp_ptr = NULL;
+        av_log(task->func_arg, AV_LOG_ERROR,
+               "[ffmpeg-kit] task type=%d idx=%d recovered from an internal assertion failure\n",
+               task->node.type, task->node.idx);
+        ret = AVERROR_BUG;
+    } else {
+#ifdef FFMPEG_KIT_TEST_HOOKS
+        if ((task->node.type == SCH_NODE_TYPE_DEC || task->node.type == SCH_NODE_TYPE_FILTER_IN) &&
+            ffmpeg_kit_test_worker_assert_take(FFMPEG_KIT_TEST_WORKER_SCHED))
+            av_assert0(0);
+#endif
+        ret = task->func(task->func_arg);
+        ffmpeg_kit_assert_jmp_ptr = NULL;
+    }
+
     if (ret < 0)
         av_log(task->func_arg, AV_LOG_ERROR,
-               "Task finished with error code: %d (%s)\n", ret, av_err2str(ret));
+               "Task finished with error: %s\n", av_err2str(ret));
 
     err = task_cleanup(sch, task->node);
     ret = err_merge(ret, err);
@@ -2887,9 +2968,12 @@ static void *task_wrapper(void *arg)
         pthread_mutex_unlock(&sch->finish_lock);
     }
 
-    av_log(task->func_arg, ret < 0 ? AV_LOG_ERROR : AV_LOG_VERBOSE,
-           "Terminating thread with return code %d (%s)\n", ret,
-           ret < 0 ? av_err2str(ret) : "success");
+    if (ret < 0)
+        av_log(task->func_arg, AV_LOG_ERROR,
+               "Terminating thread with error: %s\n", av_err2str(ret));
+    else
+        av_log(task->func_arg, AV_LOG_VERBOSE,
+               "Terminating thread with success\n");
 
     if (sch->thread_uninit)
         sch->thread_uninit(sch->thread_hook_opaque);
@@ -2985,6 +3069,10 @@ int sch_stop(Scheduler *sch, int64_t *finish_ts)
         *finish_ts = progressing_dts(sch, 1);
 
     sch->state = SCH_STATE_STOPPED;
+
+    // FFmpegKit: report an internal error recorded by a lock-held helper
+    if (atomic_load(&sch->internal_error))
+        ret = err_merge(ret, AVERROR_BUG);
 
     return ret;
 }
@@ -3106,6 +3194,25 @@ FFMPEG_API int ffmpeg_kit_test_cancel_ready_graph(void)
 finish:
     sch_free(&sch);
     return ret;
+}
+
+static atomic_int ffmpeg_kit_test_worker_armed[3];
+
+/* Test-only: arms one forced av_assert0 failure on the next worker of target. */
+FFMPEG_API void ffmpeg_kit_test_arm_worker_assert(int target)
+{
+    if (target > 0 && target < 3)
+        atomic_store(&ffmpeg_kit_test_worker_armed[target], 1);
+}
+
+int ffmpeg_kit_test_worker_assert_take(int target)
+{
+    int expected = 1;
+
+    if (target <= 0 || target >= 3)
+        return 0;
+    return atomic_compare_exchange_strong(&ffmpeg_kit_test_worker_armed[target],
+                                          &expected, 0);
 }
 
 static void *test_pthread_join_worker(void *arg)

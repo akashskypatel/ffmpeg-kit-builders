@@ -242,6 +242,11 @@ WASM_API = (
     "ffplay_kit_session_is_playing", "ffplay_kit_session_is_paused",
     "ffplay_kit_session_set_volume", "ffplay_kit_session_get_volume",
     "ffplay_kit_session_get_video_width", "ffplay_kit_session_get_video_height",
+    "ffplay_kit_session_list_show_chapters", "ffplay_kit_session_list_show_files",
+    "ffplay_kit_session_list_hide", "ffplay_kit_session_list_move",
+    "ffplay_kit_session_list_choose", "ffplay_kit_session_list_search",
+    "ffplay_kit_session_list_tap", "ffplay_kit_session_list_is_visible",
+    "ffplay_kit_session_get_current_input",
     "ffplay_kit_get_frame_buffer_size", "ffplay_kit_copy_frame",
 )
 

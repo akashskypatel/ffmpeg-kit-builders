@@ -1,5 +1,58 @@
 # FFmpegKit Changelog
 
+## 0.12.0
+
+- Merged upstream `fftools` from FFmpeg 9.0.3 to 9.1 into the FFmpegKit
+  native source layer. The default FFmpeg ref is now `n9.1`.
+- FFmpeg: added the `-reinit_opts`, `-stereo3d` and `-keep_metadata` options.
+  Encoder re-initialization keeps the session's root-context registration.
+- Behavior change: refusing to overwrite an existing output without `-y` now
+  returns `AVERROR(EEXIST)`, a failure return code, instead of success.
+- Behavior change: `-thread_queue_size` is now an output-only option and is
+  rejected before `-i`.
+- Behavior change: FFprobe omits `level` when it is unknown (it printed `-99`)
+  and adds side-data `components` arrays and new stream-group sections.
+- FFplay: ported to 9.1 (next-stream replacement, event-driven wait). Added the
+  chapter and file list, controlled through
+  `ffplay_kit_session_list_show_chapters`, `_show_files`, `_hide`, `_move`,
+  `_choose`, `_search`, `_tap` and `_is_visible`, and added
+  `ffplay_kit_session_get_current_input`. The list needs a bundle built with
+  libass and an SDL renderer; otherwise (no libass, or `-nodisp`) these calls
+  return `AVERROR(ENOSYS)`. On Windows the file list reads local directories
+  with the Win32 API, because FFmpeg's file protocol cannot list directories
+  there.
+- Fixed FFplay library events colliding with the upstream `FF_READY_EVENT`
+  SDL user-event id, `-af` filters not being applied, and a stop request being
+  lost during a stream replacement.
+- The library no longer prompts on the host's stdin or changes the `SIGINT`
+  handler when an output exists without `-y`/`-n`; it returns
+  `AVERROR(EEXIST)`. `av_unreachable()` now goes through the non-aborting
+  assert override instead of aborting the host process.
+- FFmpegKit no longer installs or changes process signal handlers
+  (`SIGINT`, `SIGTERM`, `SIGQUIT`, `SIGXCPU`, `SIGPIPE`, Windows console
+  control). `SIGPIPE` from writes made by FFmpegKit is blocked on its own
+  threads and during synchronous calls, so those writes fail with an error
+  instead of raising the signal in the host application.
+  `ffmpeg_kit_config_ignore_signal` is kept for compatibility and has no effect.
+- An FFplay stop requested before the session has started (for example right
+  after `executeAsync`) is no longer lost; the session ends instead of
+  continuing to play.
+- An internal assertion failure on an FFmpegKit worker thread (scheduler tasks,
+  FFplay threads) now fails the session with `AVERROR_BUG` instead of
+  continuing in an invalid state; assertions under a held lock became error
+  returns.
+- Fixed a lost wakeup in the per-session log drain wait: the drain
+  notification is now sent under the wait mutex, so an asynchronous session no
+  longer stalls for the 5 s drain timeout, which made completion callbacks late.
+- Build: Linux FFmpeg links `-liconv` when the libiconv dependency is used
+  (the dependency's `iconv.h` shadows glibc iconv); `--enable-opengl`, removed
+  in FFmpeg 9.1, is no longer passed; a patch fixes the include order of the
+  9.1 libtorch DNN backend with CUDA; Rockchip MPP is disabled on Linux, where
+  `h264_rkmpp`/`hevc_rkmpp` became the default H.264/HEVC encoders on x86_64.
+- Tests: Linux test executables resolve versioned SONAMEs of the prebuilt
+  dependencies (OpenVINO, TBB, libgomp) through test-only aliases.
+- Added the `ffmpeg_91_behavior_test` and `ffplay_list_test` native tests.
+
 ## Version 0.11.3
 
 - Fixed Windows `pthread_join()` failures (ESRCH) and the resulting worker

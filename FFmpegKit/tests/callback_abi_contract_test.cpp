@@ -241,8 +241,12 @@ TEST(NativeCallbackAbiContractTest,
     const auto level = index % 2 == 0 ? ffmpegkit::LevelAVLogInfo
                                       : ffmpegkit::LevelAVLogError;
     const std::string message = "history-" + std::to_string(index);
-    session->addLog(std::make_shared<ffmpegkit::Log>(
-        session->getSessionId(), level, message.c_str()));
+    // The library builds the entry: it links libstdc++ privately, so a
+    // shared_ptr made by this executable's runtime must not cross into it.
+    ASSERT_EQ(ffmpeg_kit_test_add_session_log(session->getSessionId(),
+                                              static_cast<int32_t>(level),
+                                              message.c_str()),
+              0);
   }
 
   ASSERT_EQ(session->getLogsCount(), kLogCount);

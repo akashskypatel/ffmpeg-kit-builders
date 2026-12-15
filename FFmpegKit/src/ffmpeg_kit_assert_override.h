@@ -45,12 +45,24 @@ extern "C" {
     }                                                                \
 } while (0)
 
+/* avassert.h defines av_unreachable() as abort() or __builtin_unreachable();
+ * route it through the overridden av_assert0 instead. */
+#undef av_unreachable
+#define av_unreachable(msg) av_assert0(0 && (msg))
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 extern FFMPEG_THREAD_LOCAL jmp_buf *ffmpeg_kit_assert_jmp_ptr;
 extern FFMPEG_THREAD_LOCAL int      ffmpeg_kit_assert_triggered;
 void ffmpeg_kit_assert_log(const char *cond, const char *file, int line);
+
+#ifdef FFMPEG_KIT_TEST_HOOKS
+/* Test-only: returns 1 once for the first worker thread that asks for target. */
+#define FFMPEG_KIT_TEST_WORKER_SCHED  1
+#define FFMPEG_KIT_TEST_WORKER_FFPLAY 2
+int ffmpeg_kit_test_worker_assert_take(int target);
+#endif
 
 #ifdef __cplusplus
 }

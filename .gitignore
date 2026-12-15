@@ -48,3 +48,4 @@ QWEN.md
 **/*.zip
 .emscripten*/
 benchmark-results/*
+**/__pycache__
