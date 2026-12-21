@@ -30,7 +30,9 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <csignal>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <thread>
@@ -115,7 +117,24 @@ private:
   HANDLE handle_{nullptr};
 };
 #else
-using TestThread = std::thread;
+// The test's fixture servers write to sockets the library may already have
+// closed (SSL_shutdown after a cancelled session). FFmpegKit never changes
+// signal dispositions, so, like any host, the test blocks SIGPIPE in its own
+// threads: those writes then fail with EPIPE instead of killing the process.
+class TestThread : public std::thread {
+public:
+  TestThread() = default;
+
+  template <typename Callable>
+  explicit TestThread(Callable &&callable)
+      : std::thread([task = std::forward<Callable>(callable)]() mutable {
+          sigset_t set;
+          sigemptyset(&set);
+          sigaddset(&set, SIGPIPE);
+          pthread_sigmask(SIG_BLOCK, &set, nullptr);
+          task();
+        }) {}
+};
 #endif
 
 static void test_sleep_for_ms(int milliseconds) {
@@ -2871,7 +2890,7 @@ TEST(FFmpegKitTest, CancelStalledHttpStream) {
           << "-reconnect 1 -reconnect_at_eof 1 -reconnect_streamed 1 "
              "-reconnect_delay_max 5 "
           << "-rw_timeout 5000000 "
-          << "-max_delay 5000000 -thread_queue_size 512 "
+          << "-max_delay 5000000 "
           << "-user_agent \"" << user_agent << "\" "
           << "-i \"" << url << "\" "
           << "-map 0:v:0 -map 0:a:0 -c copy "

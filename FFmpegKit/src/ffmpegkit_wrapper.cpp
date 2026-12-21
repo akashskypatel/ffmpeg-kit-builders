@@ -1711,6 +1711,141 @@ double DLL_ALIGN ffplay_kit_session_get_volume(FFplaySessionHandle session) {
   }
 }
 
+int DLL_ALIGN ffplay_kit_session_list_show_chapters(FFplaySessionHandle session) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listShowChapters();
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_show_chapters: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_hide(FFplaySessionHandle session) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listHide();
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_hide: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_choose(FFplaySessionHandle session) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listChoose();
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_choose: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_is_visible(FFplaySessionHandle session) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listIsVisible();
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_is_visible: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_show_files(FFplaySessionHandle session, const char *dir) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listShowFiles(dir);
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_show_files: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_move(FFplaySessionHandle session, int delta) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listMove(delta);
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_move: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_search(FFplaySessionHandle session, const char *text) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listSearch(text);
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_search: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_list_tap(FFplaySessionHandle session, int x, int y) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->listTap(x, y);
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_list_tap: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
+int DLL_ALIGN ffplay_kit_session_get_current_input(FFplaySessionHandle session, char *buffer, size_t buffer_size) {
+  try {
+    auto ptr = get_ptr<FFplaySession>(session);
+    if (ptr) {
+      return ptr->getCurrentInput(buffer, buffer_size);
+    }
+    return AVERROR(EINVAL);
+  } catch (const std::exception &e) {
+    std::cerr << "[" << getCurrentTimeStamp() << "] [ffmpeg-kit] [Exception] in ffplay_kit_session_get_current_input: " << e.what()
+              << std::endl;
+    PRINT_STACK_TRACE();
+    return AVERROR_UNKNOWN;
+  }
+}
+
 void DLL_ALIGN ffplay_kit_seek(double seconds) {
   try {
     FFplayKit::seek(seconds);
@@ -3783,6 +3918,19 @@ void DLL_ALIGN ffmpeg_kit_test_set_wasm_callback_enqueue_failures(int count) {
 int64_t DLL_ALIGN ffmpeg_kit_test_get_log_payload_outstanding(void) {
   std::lock_guard<std::mutex> lock(g_log_payload_mutex);
   return static_cast<int64_t>(g_log_payloads.size());
+}
+
+int DLL_ALIGN ffmpeg_kit_test_add_session_log(int64_t session_id, int32_t level,
+                                              const char *message) {
+  auto session = ffmpegkit::FFmpegKitConfig::getSession(
+      static_cast<long>(session_id));
+  if (!session) {
+    return -1;
+  }
+  session->addLog(std::make_shared<ffmpegkit::Log>(
+      session->getSessionId(), static_cast<ffmpegkit::Level>(level),
+      message ? message : ""));
+  return 0;
 }
 
 void DLL_ALIGN ffmpeg_kit_test_emit_log_with_session_id(

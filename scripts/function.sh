@@ -5211,6 +5211,8 @@ configure_ffmpeg() {
   fi
   truthy "$enable_bzlib" && config_options+=" --enable-bzlib"                         # enable bzlib [autodetect]
   truthy "$enable_iconv" && config_options+=" --enable-iconv"                         # enable iconv [autodetect]
+  # the dependency libiconv.h shadows glibc iconv on Linux, so FFmpeg iconv symbols need -liconv
+  islinux && truthy "$enable_iconv" && [[ -f "$dependency_install_prefix/lib/libiconv.a" ]] && add_extra_libs "-liconv"
   truthy "$enable_lzma" && config_options+=" --enable-lzma"                           # enable lzma [autodetect]
   truthy "$enable_sdl2" && config_options+=" --enable-sdl2"                           # enable sdl2 [autodetect]
   truthy "$enable_zlib" && config_options+=" --enable-zlib"                           # enable zlib [autodetect]
@@ -5327,7 +5329,7 @@ configure_ffmpeg() {
   truthy "$enable_mbedtls" && config_options+=" --enable-mbedtls"                     # enable mbedTLS, needed for https support if openssl, gnutls or libtls is not used [no]
   truthy "$enable_openal" && config_options+=" --enable-openal"                       # enable OpenAL 1.1 capture support [no]
   truthy "$enable_opencl" && config_options+=" --enable-opencl"                       # enable OpenCL processing [no]
-  truthy "$enable_opengl" && config_options+=" --enable-opengl"                       # enable OpenGL rendering [no]
+  # --enable-opengl was removed in FFmpeg 9.1 (upstream f3aa9ceb4b); passing it makes configure fail
   if [[ "$host_arch" == "x86_64" ]]; then
     truthy "$enable_libsvtjpegxs" && config_options+=" --enable-libsvtjpegxs"         # enable SVT-JPEGXS code [autodetect]
   else

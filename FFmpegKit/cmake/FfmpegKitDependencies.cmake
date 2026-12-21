@@ -37,6 +37,10 @@ function(ffmpegkit_configure_dependencies TARGET_NAME OUT_BUNDLE_LIBRARIES)
     ffmpegkit_append_dependency_if_enabled(
         FFMPEG_PKG_LIST "${_FFMPEG_CONFIG_HEADER}" CONFIG_SDL2 sdl2
     )
+    # ffplay_list.c draws the chapter and file list with libass when FFmpeg has it
+    ffmpegkit_append_dependency_if_enabled(
+        FFMPEG_PKG_LIST "${_FFMPEG_CONFIG_HEADER}" CONFIG_LIBASS libass
+    )
     if(NOT FFMPEG_KIT_BUNDLE_TYPE STREQUAL "base")
         ffmpegkit_append_dependency_if_enabled(
             FFMPEG_PKG_LIST "${_FFMPEG_CONFIG_HEADER}" CONFIG_ICONV iconv

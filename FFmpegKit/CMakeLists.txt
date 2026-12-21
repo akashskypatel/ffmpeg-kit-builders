@@ -26,7 +26,7 @@ if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
 endif()
 
 # Initialize Project
-project(ffmpeg-kit VERSION 8.0 LANGUAGES C CXX)
+project(ffmpeg-kit VERSION 9.1 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJC)
@@ -779,7 +779,7 @@ if(EMSCRIPTEN)
         "-sPTHREAD_POOL_SIZE=${FFMPEG_KIT_WASM_PTHREAD_POOL_SIZE}"
         "-sDEFAULT_PTHREAD_STACK_SIZE=${FFMPEG_KIT_WASM_PTHREAD_STACK_SIZE}"
         "-sFORCE_FILESYSTEM=1"
-        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ffmpeg_kit_initialize,_ffplay_kit_execute_async,_ffplay_kit_create_session,_ffplay_kit_close_session,_ffplay_kit_session_execute_async,_ffplay_kit_session_seek,_ffplay_kit_session_start,_ffplay_kit_session_pause,_ffplay_kit_session_resume,_ffplay_kit_session_stop,_ffplay_kit_session_get_position,_ffplay_kit_session_get_duration,_ffplay_kit_session_is_playing,_ffplay_kit_session_is_paused,_ffplay_kit_session_set_volume,_ffplay_kit_session_get_video_width,_ffplay_kit_session_get_video_height,_ffplay_kit_get_frame_buffer_size,_ffplay_kit_copy_frame${FFMPEGKIT_WASM_TEST_EXPORTS}${FFMPEGKIT_WASM_HTTP_TEST_EXPORTS}"
+        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ffmpeg_kit_initialize,_ffplay_kit_execute_async,_ffplay_kit_create_session,_ffplay_kit_close_session,_ffplay_kit_session_execute_async,_ffplay_kit_session_seek,_ffplay_kit_session_start,_ffplay_kit_session_pause,_ffplay_kit_session_resume,_ffplay_kit_session_stop,_ffplay_kit_session_get_position,_ffplay_kit_session_get_duration,_ffplay_kit_session_is_playing,_ffplay_kit_session_is_paused,_ffplay_kit_session_set_volume,_ffplay_kit_session_get_video_width,_ffplay_kit_session_get_video_height,_ffplay_kit_session_list_show_chapters,_ffplay_kit_session_list_show_files,_ffplay_kit_session_list_hide,_ffplay_kit_session_list_move,_ffplay_kit_session_list_choose,_ffplay_kit_session_list_search,_ffplay_kit_session_list_tap,_ffplay_kit_session_list_is_visible,_ffplay_kit_session_get_current_input,_ffplay_kit_get_frame_buffer_size,_ffplay_kit_copy_frame${FFMPEGKIT_WASM_TEST_EXPORTS}${FFMPEGKIT_WASM_HTTP_TEST_EXPORTS}"
         "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAPU32,HEAPF32,getValue,setValue,lengthBytesUTF8,stringToUTF8,writeArrayToMemory,FS"
     )
     set_target_properties(ffmpegkit_wasm PROPERTIES

@@ -87,7 +87,8 @@ ffmpegkit::FFplaySession::FFplaySession(
     : ffmpegkit::AbstractSession(arguments, logCallback,
                                  logRedirectionStrategy),
       _completeCallback{completeCallback}, _context{nullptr},
-      _position{0.0}, _duration{0.0}, _isPlaying{false}, _isPaused{false} {}
+      _position{0.0}, _duration{0.0}, _isPlaying{false}, _isPaused{false},
+      _stopRequested{false} {}
 
 ffmpegkit::FFplaySessionCompleteCallback
 ffmpegkit::FFplaySession::getCompleteCallback() {
@@ -157,6 +158,11 @@ void ffmpegkit::FFplaySession::resume() {
 }
 
 void ffmpegkit::FFplaySession::stop() {
+    // A stop with no context yet is kept in _stopRequested. executeFFplay()
+    // checks it before playback starts, so it is not lost. Holding
+    // _stateMutex keeps setContext(nullptr) from freeing the context here.
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    _stopRequested = true;
     FFplayContext *ctx = _context.load(std::memory_order_acquire);
     if (ctx != nullptr) {
         ffplay_stop(ctx);
@@ -236,15 +242,68 @@ float ffmpegkit::FFplaySession::getVolume() {
     return -1.0f;
 }
 
+int ffmpegkit::FFplaySession::listShowChapters() {
+    return ffplay_list_show_chapters(_context.load(std::memory_order_acquire));
+}
+
+int ffmpegkit::FFplaySession::listShowFiles(const char *dir) {
+    return ffplay_list_show_files(_context.load(std::memory_order_acquire), dir);
+}
+
+int ffmpegkit::FFplaySession::listHide() {
+    return ffplay_list_hide(_context.load(std::memory_order_acquire));
+}
+
+int ffmpegkit::FFplaySession::listMove(int delta) {
+    return ffplay_list_move(_context.load(std::memory_order_acquire), delta);
+}
+
+int ffmpegkit::FFplaySession::listChoose() {
+    return ffplay_list_choose(_context.load(std::memory_order_acquire));
+}
+
+int ffmpegkit::FFplaySession::listSearch(const char *text) {
+    return ffplay_list_search(_context.load(std::memory_order_acquire), text);
+}
+
+int ffmpegkit::FFplaySession::listTap(int x, int y) {
+    return ffplay_list_tap(_context.load(std::memory_order_acquire), x, y);
+}
+
+int ffmpegkit::FFplaySession::listIsVisible() {
+    return ffplay_list_is_visible(_context.load(std::memory_order_acquire));
+}
+
+int ffmpegkit::FFplaySession::getCurrentInput(char *buffer, size_t buffer_size) {
+    return ffplay_get_current_input(_context.load(std::memory_order_acquire), buffer, buffer_size);
+}
+
 FFplayContext *ffmpegkit::FFplaySession::getContext() {
     return _context.load(std::memory_order_acquire);
 }
 
 void ffmpegkit::FFplaySession::setContext(FFplayContext *context) {
+    std::lock_guard<std::mutex> lock(_stateMutex);
     _context.store(context, std::memory_order_release);
 }
 
+bool ffmpegkit::FFplaySession::attachContext(FFplayContext *context) {
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    if (_stopRequested) {
+        return false;
+    }
+    _context.store(context, std::memory_order_release);
+    return true;
+}
+
+bool ffmpegkit::FFplaySession::isStopRequested() {
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    return _stopRequested;
+}
+
 void ffmpegkit::FFplaySession::close() {
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    _stopRequested = true;
     FFplayContext *ctx = _context.exchange(nullptr, std::memory_order_acq_rel);
     if (ctx != nullptr) {
         ffplay_stop(ctx);

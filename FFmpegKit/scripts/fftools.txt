@@ -23,6 +23,10 @@ ffplay.h
 ffplay.c
 ffplay_renderer.h
 ffplay_renderer.c
+ffplay_dir.c
+ffplay_dir.h
+ffplay_list.c
+ffplay_list.h
 ffprobe.c
 fopen_utf8.h
 graphprint_res.c

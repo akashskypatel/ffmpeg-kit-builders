@@ -1,0 +1,14 @@
+diff --git a/libavfilter/dnn/dnn_backend_torch.cpp b/libavfilter/dnn/dnn_backend_torch.cpp
+index 59ab0a9c72..4de6d9bd8d 100644
+--- a/libavfilter/dnn/dnn_backend_torch.cpp
++++ b/libavfilter/dnn/dnn_backend_torch.cpp
+@@ -35,8 +35,8 @@ extern "C" {
+ #include "libavutil/cpu.h"
+ #if CONFIG_CUDA
+ #include "libavutil/hwcontext.h"
+-#include "libavutil/hwcontext_cuda.h"
+ #include "libavutil/hwcontext_cuda_internal.h"
++#include "libavutil/hwcontext_cuda.h"
+ #include "libavutil/pixfmt.h"
+ #endif
+ #include "queue.h"
