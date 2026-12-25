@@ -4994,6 +4994,7 @@ configure_ffmpeg() {
     export AS="$CC"
     export LD="$CXX"
     export LDFLAGS="$LDFLAGS -L$toolchain_bin_path/lib -Wl,--allow-multiple-definition -static-libstdc++ -Wl,--start-group $UNWIND_STATIC $BUILTINS_STATIC -latomic -landroid -lm -Wl,--end-group"
+    init_options+=" --ar=$AR"
     init_options+=" --ranlib=$RANLIB"
     init_options+=" --nm=$NM"
     init_options+=" --ld=$CXX"
@@ -5014,6 +5015,7 @@ configure_ffmpeg() {
     fi
   elif iswasm; then
     init_options+=" --disable-programs"
+    init_options+=" --ar=$AR"
     init_options+=" --ranlib=$RANLIB"
     init_options+=" --nm=$NM"
     init_options+=" --ld=$CXX"
