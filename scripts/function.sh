@@ -2676,9 +2676,9 @@ get_valid_remote() {
 
   echo "DEBUG: Starting search for '$name' in $repo_url" >>"$LOG_FILE"
   
-  # Get all refs at once
+  # Get all refs at once (run from TMPDIR so a broken parent submodule .git file cannot break git ls-remote)
   local all_refs
-  if ! all_refs=$(git ls-remote "$repo_url" 2>>"$LOG_FILE"); then
+  if ! all_refs=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "${TMPDIR:-/tmp}" ls-remote "$repo_url" 2>>"$LOG_FILE"); then
     echo -e "DEBUG: Cannot access repository: $repo_url" >>"$LOG_FILE"
     return 1
   fi
@@ -2734,27 +2734,30 @@ retry_git_or_die() { # originally from https://stackoverflow.com/a/76012343/3245
 	local repo_url="$1"
 	local to_dir="$2"
 	local desired_branch="$3"
-  # shellcheck disable=2248,2207
-  local valid_remote=($(get_valid_remote "$repo_url" "$desired_branch"))
-  local remote_type="${valid_remote[0]}"
-  local remote_name="${valid_remote[*]:1}"
-  local git_command="$(get_git_command "$repo_url" "$remote_name" "$to_dir.tmp" "$remote_type")"
+	local valid_remote_out=""
+	local -a valid_remote=()
+	local remote_type=""
+	local remote_name=""
+	local git_command=""
 	for i in $(seq 1 "$RETRIES_NO"); do
-    if [[ -n $git_command ]]; then
+    if [[ -z "$git_command" ]]; then
+      if valid_remote_out="$(get_valid_remote "$repo_url" "$desired_branch")" && [[ -n "$valid_remote_out" ]]; then
+        read -ra valid_remote <<< "$valid_remote_out"
+        remote_type="${valid_remote[0]:-}"
+        remote_name="${valid_remote[*]:1}"
+        if ! git_command="$(get_git_command "$repo_url" "$remote_name" "$to_dir.tmp" "$remote_type")"; then
+          exit_message 1 "retry_git_or_die: Could not generate git command for $repo_url ($remote_type $remote_name -> $to_dir)"
+        fi
+      fi
+    fi
+    if [[ -n "$git_command" ]]; then
       echo -e "INFO: Downloading (via git clone) branch, tag, or commit: $desired_branch to $to_dir from $repo_url" >>"$LOG_FILE"
       remove_path -rf "$to_dir.tmp" # just in case it was interrupted previously...not sure if necessary...
       create_dir "$to_dir.tmp"
       echo -e "DEBUG: Evaluating \"$git_command\"\n" >>"$LOG_FILE"
       # shellcheck disable=SC2086
-      if [[ -n "$git_command" ]]; then
-        eval "$git_command" > >(redirect_output) 2>&1 && chmod -R a+rwx "$to_dir.tmp" && break
-      else
-        exit_message 1 "could not determine git command $git_command"
-      fi
-    else
-      exit_message 1 "retry_git_or_die: Could not generate git command for $repo_url $remote_type $remote_name $to_dir"
+      eval "$git_command" > >(redirect_output) 2>&1 && chmod -R a+rwx "$to_dir.tmp" && break
     fi
-		#git clone --depth 1 -b "$desired_branch" "$repo_url" "$to_dir.tmp" --recurse-submodules --single-branch && break
 		# get here -> failure
 		[[ $i -eq $RETRIES_NO ]] && exit_message 1 "retry_git_or_die: Failed to execute git cmd $repo_url $to_dir after $RETRIES_NO retries"
 		echo -e "DEBUG: sleeping before retry git" >>"$LOG_FILE"
@@ -5427,9 +5430,9 @@ configure_ffmpeg() {
 		postpend_configure_opts+=" --disable-debug --enable-stripping --enable-optimizations"
 	fi
   if isapple; then
-    postpend_configure_opts+=" --extra-cflags=\"-std=gnu17\" --extra-ldflags=\"-Wl,-dead_strip -Wl,-dead_strip\" --extra-libs=\"$extra_libs -lc++\" $ff_flags_values"
+    postpend_configure_opts+=" --extra-cflags=\"-std=gnu17\" --extra-ldflags=\"-Wl,-dead_strip -Wl,-dead_strip\" --extra-libs=\"$extra_libs -lc++\" ${ff_flags_values[*]}"
   else
-    postpend_configure_opts+=" --extra-cflags=\"-std=gnu17\" --extra-libs=\"-Wl,--start-group $extra_libs -Wl,--end-group\" $ff_flags_values"
+    postpend_configure_opts+=" --extra-cflags=\"-std=gnu17\" --extra-libs=\"-Wl,--start-group $extra_libs -Wl,--end-group\" ${ff_flags_values[*]}"
   fi
 
   if truthy "$build_tests" && islinux; then
@@ -5500,7 +5503,7 @@ build_exists() {
 			echo -e "INFO: Static build already exists at $build_dir" | tee -a "$LOG_FILE"
       return 0
 		fi
-	elif [[ $build_ffmpeg_type == "static" ]]; then
+	elif [[ $build_ffmpeg_type == "shared" ]]; then
 		echo -e "INFO: Shared build requested..." | tee -a "$LOG_FILE"
 		if ! truthy "$shared_build_exists" || truthy "$force_ffmpeg"; then
 			build_dir="$work_dir/$(get_ffmpeg_directory shared)" #ffmpeg_install_prefix
