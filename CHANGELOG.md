@@ -1,6 +1,6 @@
 # FFmpegKit Changelog
 
-## 0.12.0
+## Version 0.12.0
 
 - Merged upstream `fftools` from FFmpeg 9.0.3 to 9.1 into the FFmpegKit
   native source layer. The default FFmpeg ref is now `n9.1`.
