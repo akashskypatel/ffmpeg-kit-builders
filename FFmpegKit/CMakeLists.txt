@@ -553,6 +553,7 @@ if(BUILD_SHARED_LIBS)
                 "-lshlwapi"
                 "-lbcrypt"
                 "-lws2_32"
+                "-lpsapi"
             )
         elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
             target_link_libraries(ffmpegkit PRIVATE
@@ -619,6 +620,7 @@ if(BUILD_SHARED_LIBS)
                 "pthread"
                 "ws2_32" 
                 "bcrypt"
+                "psapi"
                 "-Wl,--end-group"
             )
         else()
