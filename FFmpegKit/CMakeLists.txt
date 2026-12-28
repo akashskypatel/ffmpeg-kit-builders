@@ -378,6 +378,11 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
         BUILD_WITH_INSTALL_RPATH TRUE
     )
 elseif(ANDROID)
+    # ffplay_dir.c needs private FFmpeg headers such as libavutil/dynarray.h.
+    if(FFMPEG_SRC_DIR)
+        target_include_directories(ffmpegkit PRIVATE "${FFMPEG_SRC_DIR}")
+    endif()
+
     # Define Android-specific macros for source code compatibility
     target_compile_definitions(ffmpegkit PRIVATE
         TARGET_OS_ANDROID
