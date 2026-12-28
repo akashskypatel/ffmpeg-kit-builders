@@ -45,7 +45,7 @@ export create_bundle=y
 export git_get_latest=n
 export prefer_stable=y # Only for x264 and x265.
 export build_amd_amf=y
-export ffmpeg_git_checkout_version="n9.0.3"
+export ffmpeg_git_checkout_version="n9.1"
 export build_ismindex=n
 export build_gpl=n
 export build_nonfree=n
@@ -418,6 +418,7 @@ CONFIG_LINUX_UNSUPPORTED="\
 --disable-securetransport \
 --disable-videotoolbox \
 --disable-cuda-llvm \
+--disable-rkmpp \
 --disable-mmal \
 --disable-ohcodec"
 

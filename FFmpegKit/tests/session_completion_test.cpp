@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -118,6 +119,21 @@ bool wait_for_callbacks(CompletionObservation *observations, size_t count) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   ffmpeg_kit_test_process_wasm_callback_queue();
+  // Say which completion is missing or repeated (order: ffmpeg, ffprobe,
+  // ffplay, media information).
+  for (size_t index = 0; index < count; ++index) {
+    auto session = ffmpegkit::FFmpegKitConfig::getSession(
+        observations[index].expected_session_id);
+    std::fprintf(stderr,
+                 "wait_for_callbacks: observation %zu session %lld "
+                 "callbacks=%d state=%d\n",
+                 index,
+                 static_cast<long long>(
+                     observations[index].expected_session_id),
+                 observations[index].callback_count.load(
+                     std::memory_order_acquire),
+                 session ? static_cast<int>(session->getState()) : -1);
+  }
   return false;
 }
 
@@ -301,6 +317,19 @@ TEST(SessionCompletionTest,
   }
   disable_all();
 
+  // The callbacks get pointers to these, so they are declared before the
+  // guard: on any early exit (a failed ASSERT) the guard unregisters the
+  // callbacks and lets late completions settle before the arrays go away.
+  CompletionObservation first[4];
+  CompletionObservation reconfigured[4];
+  CompletionObservation unregistered[4];
+  struct DisableCallbacksOnExit {
+    ~DisableCallbacksOnExit() {
+      disable_all();
+      settle_async_callbacks();
+    }
+  } disable_callbacks_on_exit;
+
   // A null callback disables delivery before asynchronous work starts.
   BatchHandles disabled_handles;
   ASSERT_TRUE(populate_batch(disabled_handles, nullptr));
@@ -309,7 +338,6 @@ TEST(SessionCompletionTest,
   release_batch(disabled_handles);
   settle_async_callbacks();
 
-  CompletionObservation first[4];
   enable_all(first);
   BatchHandles first_handles;
   ASSERT_TRUE(populate_batch(first_handles, first));
@@ -318,7 +346,6 @@ TEST(SessionCompletionTest,
   release_batch(first_handles);
 
   // Reconfiguration must route subsequent completions to the new user data.
-  CompletionObservation reconfigured[4];
   enable_all(reconfigured);
   BatchHandles reconfigured_handles;
   ASSERT_TRUE(populate_batch(reconfigured_handles, reconfigured));
@@ -331,7 +358,6 @@ TEST(SessionCompletionTest,
 
   // Unregistering the callbacks suppresses later asynchronous completions.
   disable_all();
-  CompletionObservation unregistered[4];
   BatchHandles unregistered_handles;
   ASSERT_TRUE(populate_batch(unregistered_handles, unregistered));
   ASSERT_TRUE(wait_for_batch_terminal(unregistered_handles));

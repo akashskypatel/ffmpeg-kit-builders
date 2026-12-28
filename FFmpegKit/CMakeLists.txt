@@ -26,7 +26,7 @@ if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
 endif()
 
 # Initialize Project
-project(ffmpeg-kit VERSION 8.0 LANGUAGES C CXX)
+project(ffmpeg-kit VERSION 9.1 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJC)
@@ -378,6 +378,11 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
         BUILD_WITH_INSTALL_RPATH TRUE
     )
 elseif(ANDROID)
+    # ffplay_dir.c needs private FFmpeg headers such as libavutil/dynarray.h.
+    if(FFMPEG_SRC_DIR)
+        target_include_directories(ffmpegkit PRIVATE "${FFMPEG_SRC_DIR}")
+    endif()
+
     # Define Android-specific macros for source code compatibility
     target_compile_definitions(ffmpegkit PRIVATE
         TARGET_OS_ANDROID
@@ -553,6 +558,7 @@ if(BUILD_SHARED_LIBS)
                 "-lshlwapi"
                 "-lbcrypt"
                 "-lws2_32"
+                "-lpsapi"
             )
         elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
             target_link_libraries(ffmpegkit PRIVATE
@@ -619,6 +625,7 @@ if(BUILD_SHARED_LIBS)
                 "pthread"
                 "ws2_32" 
                 "bcrypt"
+                "psapi"
                 "-Wl,--end-group"
             )
         else()
@@ -779,7 +786,7 @@ if(EMSCRIPTEN)
         "-sPTHREAD_POOL_SIZE=${FFMPEG_KIT_WASM_PTHREAD_POOL_SIZE}"
         "-sDEFAULT_PTHREAD_STACK_SIZE=${FFMPEG_KIT_WASM_PTHREAD_STACK_SIZE}"
         "-sFORCE_FILESYSTEM=1"
-        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ffmpeg_kit_initialize,_ffplay_kit_execute_async,_ffplay_kit_create_session,_ffplay_kit_close_session,_ffplay_kit_session_execute_async,_ffplay_kit_session_seek,_ffplay_kit_session_start,_ffplay_kit_session_pause,_ffplay_kit_session_resume,_ffplay_kit_session_stop,_ffplay_kit_session_get_position,_ffplay_kit_session_get_duration,_ffplay_kit_session_is_playing,_ffplay_kit_session_is_paused,_ffplay_kit_session_set_volume,_ffplay_kit_session_get_video_width,_ffplay_kit_session_get_video_height,_ffplay_kit_get_frame_buffer_size,_ffplay_kit_copy_frame${FFMPEGKIT_WASM_TEST_EXPORTS}${FFMPEGKIT_WASM_HTTP_TEST_EXPORTS}"
+        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ffmpeg_kit_initialize,_ffplay_kit_execute_async,_ffplay_kit_create_session,_ffplay_kit_close_session,_ffplay_kit_session_execute_async,_ffplay_kit_session_seek,_ffplay_kit_session_start,_ffplay_kit_session_pause,_ffplay_kit_session_resume,_ffplay_kit_session_stop,_ffplay_kit_session_get_position,_ffplay_kit_session_get_duration,_ffplay_kit_session_is_playing,_ffplay_kit_session_is_paused,_ffplay_kit_session_set_volume,_ffplay_kit_session_get_video_width,_ffplay_kit_session_get_video_height,_ffplay_kit_session_list_show_chapters,_ffplay_kit_session_list_show_files,_ffplay_kit_session_list_hide,_ffplay_kit_session_list_move,_ffplay_kit_session_list_choose,_ffplay_kit_session_list_search,_ffplay_kit_session_list_tap,_ffplay_kit_session_list_is_visible,_ffplay_kit_session_get_current_input,_ffplay_kit_get_frame_buffer_size,_ffplay_kit_copy_frame${FFMPEGKIT_WASM_TEST_EXPORTS}${FFMPEGKIT_WASM_HTTP_TEST_EXPORTS}"
         "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAPU32,HEAPF32,getValue,setValue,lengthBytesUTF8,stringToUTF8,writeArrayToMemory,FS"
     )
     set_target_properties(ffmpegkit_wasm PROPERTIES

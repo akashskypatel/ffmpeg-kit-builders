@@ -119,7 +119,7 @@ Build selection:
                                      Build tests; TYPE may be tsan, asan, or ubsan
 
 FFmpeg configuration:
-  --ffmpeg-git-checkout-version=REF  FFmpeg ref to build (default: release/9.0)
+  --ffmpeg-git-checkout-version=REF  FFmpeg ref to build (default: release/9.1)
   --ffmpeg-git-checkout=URL          FFmpeg repository URL
   --ffmpeg-source-dir=PATH           Use an existing FFmpeg source tree
   --cflags=FLAGS                     Set C compiler flags

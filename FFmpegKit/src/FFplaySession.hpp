@@ -195,6 +195,28 @@ public:
   float getVolume();
 
   /**
+   * Queues a list command for the next step of the session. Each returns the
+   * result of the ffplay_list_* call, a negative AVERROR code on failure.
+   */
+  int listShowChapters();
+  int listShowFiles(const char *dir);
+  int listHide();
+  int listMove(int delta);
+  int listChoose();
+  int listSearch(const char *text);
+  int listTap(int x, int y);
+
+  /**
+   * Returns the list visibility, 1 or 0, or a negative AVERROR code.
+   */
+  int listIsVisible();
+
+  /**
+   * Copies the name of the input playing, see ffplay_get_current_input().
+   */
+  int getCurrentInput(char *buffer, size_t buffer_size);
+
+  /**
    * Returns the current video width in pixels, or 0 if not yet known.
    */
   int getVideoWidth();
@@ -217,6 +239,19 @@ public:
    * @param context the ffplay context
    */
   void setContext(FFplayContext *context);
+
+  /**
+   * Binds the ffplay context unless stop() or close() was already called.
+   *
+   * @param context the ffplay context
+   * @return false if a stop was requested, in which case nothing is bound
+   */
+  bool attachContext(FFplayContext *context);
+
+  /**
+   * Returns whether stop() or close() has been called on this session.
+   */
+  bool isStopRequested();
 
   /**
    * Closes the ffplay session.
@@ -263,6 +298,9 @@ private:
   std::atomic<double> _duration;
   std::atomic<bool> _isPlaying;
   std::atomic<bool> _isPaused;
+  // Set by stop() and close(), and read by executeFFplay(). Guarded by
+  // _stateMutex so it is ordered against the context binding.
+  bool _stopRequested;
 };
 
 } // namespace ffmpegkit

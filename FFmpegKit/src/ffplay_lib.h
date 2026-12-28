@@ -169,6 +169,70 @@ FFMPEG_API void ffplay_set_volume(FFplayContext* ctx, float volume);
  */
 FFMPEG_API float ffplay_get_volume(FFplayContext* ctx);
 
+/*
+ * The list of chapters and files. The list is drawn with libass: without libass
+ * the calls below return AVERROR(ENOSYS).
+ *
+ * Each call queues a command for the next ffplay_step(), which runs it on the playback thread.
+ * The calls return 0 when queued, AVERROR(EINVAL) for a NULL or inactive context and
+ * AVERROR(EAGAIN) when the queue is full.
+ */
+
+/**
+ * Shows the chapters of the input, with the chapter playing selected. Does nothing when the input has no chapters.
+ */
+FFMPEG_API int ffplay_list_show_chapters(FFplayContext* ctx);
+
+/**
+ * Shows the files of a directory, or of the directory of the input when dir is NULL.
+ *
+ * @param dir a local directory or a URL, may be NULL
+ */
+FFMPEG_API int ffplay_list_show_files(FFplayContext* ctx, const char *dir);
+
+/**
+ * Hides the list and cancels a directory being read for it.
+ */
+FFMPEG_API int ffplay_list_hide(FFplayContext* ctx);
+
+/**
+ * Moves the selection of the list by delta rows.
+ */
+FFMPEG_API int ffplay_list_move(FFplayContext* ctx, int delta);
+
+/**
+ * Chooses the selected row: seeks to the chapter, or plays the file, or lists the directory.
+ */
+FFMPEG_API int ffplay_list_choose(FFplayContext* ctx);
+
+/**
+ * Appends text to the search of the list, which must be shown and pinned.
+ *
+ * @param text the text, not NULL
+ */
+FFMPEG_API int ffplay_list_search(FFplayContext* ctx, const char *text);
+
+/**
+ * Handles a tap on the list at pixel (x, y) of the rendered frame. A tap on a row chooses it.
+ */
+FFMPEG_API int ffplay_list_tap(FFplayContext* ctx, int x, int y);
+
+/**
+ * Returns whether the list is visible, as last seen by ffplay_step().
+ *
+ * @return 1 if visible, 0 if not, or AVERROR(EINVAL) for a NULL or inactive context
+ */
+FFMPEG_API int ffplay_list_is_visible(FFplayContext* ctx);
+
+/**
+ * Copies the name of the input that is playing, which changes when the list replaces the input.
+ *
+ * @param buf  the buffer, may be NULL when size is 0
+ * @param size the size of buf
+ * @return the length of the name, as snprintf() returns it, or AVERROR(EINVAL) for a NULL or inactive context
+ */
+FFMPEG_API int ffplay_get_current_input(FFplayContext* ctx, char *buf, size_t size);
+
 /**
  * Sets the audio output device.
  * null for default device

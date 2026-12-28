@@ -41,6 +41,7 @@ extern "C" {
 #include "FFmpegKitConfig.hpp"
 #include "FFmpegSession.hpp"
 #include "FFplaySession.hpp"
+#include "ffmpegkit_sigpipe.h"
 #include "FFprobeSession.hpp"
 #include "Level.hpp"
 #include "LogRedirectionStrategy.hpp"
@@ -135,7 +136,7 @@ int pthread_timedjoin_np(pthread_t td, void **res, const struct timespec *ts) {
     goto destroy_mtx;
 
   pthread_t waiter_thread;
-  if ((ret = pthread_create(&waiter_thread, nullptr, waiter_routine, args)) !=
+  if ((ret = ffmpegkit_pthread_create(&waiter_thread, nullptr, waiter_routine, args)) !=
       0) {
     goto destroy_cond;
   }
@@ -252,6 +253,10 @@ static std::condition_variable &getSessionMessageDrainMonitor() {
   return *monitor;
 }
 static void notifySessionMessageDrain() {
+  // Notify under the mutex the waiter checks its predicate with. The counters
+  // change outside that mutex, so an unlocked notify can land between the
+  // waiter's check and its wait, and the waiter then sleeps the full timeout.
+  std::lock_guard<std::mutex> lock(getSessionMessageDrainMutex());
   getSessionMessageDrainMonitor().notify_all();
 }
 
@@ -300,7 +305,7 @@ static int createPthread(pthread_t *thread, const pthread_attr_t *attributes,
     }
   }
 #endif
-  return pthread_create(thread, attributes, startRoutine, argument);
+  return ffmpegkit_pthread_create(thread, attributes, startRoutine, argument);
 }
 
 template <typename SessionType, typename GlobalCallbackGetter>
@@ -1610,6 +1615,14 @@ int executeFFprobe(const std::shared_ptr<ffmpegkit::AbstractSession> &session,
   return returnCode;
 }
 
+/* True once stop() or close() has been called on an FFplay session. */
+static bool ffplaySessionStopRequested(
+    const std::shared_ptr<ffmpegkit::Session> &session) {
+  return session && session->isFFplay() &&
+         std::static_pointer_cast<ffmpegkit::FFplaySession>(session)
+             ->isStopRequested();
+}
+
 int executeFFplay(const long sessionId,
                   const std::shared_ptr<std::list<std::string>> arguments) {
   auto session = ffmpegkit::FFmpegKitConfig::getSession(sessionId);
@@ -1647,6 +1660,19 @@ int executeFFplay(const long sessionId,
     }
   }
 
+  // A stop() that arrived before playback can be set up (stop() can run as
+  // soon as executeAsync() returns) ends the session without playing.
+  if (ffplaySessionStopRequested(session)) {
+    session->debugLog("FFplayExecute: sessionId: %ld stop requested before "
+                      "ffplay_init, not starting",
+                      sessionId);
+    removeSession(sessionId);
+    clearSessionFromThread();
+    globalFFplaySessionId = 0;
+    restoreConfiguredLogState();
+    return 0;
+  }
+
   // 3. Initialize Wrapper Context
   FFplayContext *ctx = ffplay_init_argv(
       static_cast<int>(argv.size()), argv.data(), nullptr);
@@ -1675,7 +1701,8 @@ int executeFFplay(const long sessionId,
     removeSession(sessionId);
     clearSessionFromThread();
     globalFFplaySessionId = 0;
-    return -1;
+    // A stop requested during init ends the session as a normal stop.
+    return ffplaySessionStopRequested(session) ? 0 : -1;
   }
 
   if (tlsSession != nullptr) {
@@ -1683,15 +1710,21 @@ int executeFFplay(const long sessionId,
                          sessionId);
   }
 
-  // 4. Bind ffplay context to session
+  // 4. Bind ffplay context to session. A stop() that arrived during
+  // ffplay_init_argv() leaves the context unbound, and playback is skipped.
+  bool stopped = false;
   if (session && session->isFFplay()) {
-    std::static_pointer_cast<ffmpegkit::FFplaySession>(session)->setContext(
-        ctx);
+    stopped = !std::static_pointer_cast<ffmpegkit::FFplaySession>(session)
+                   ->attachContext(ctx);
   }
 
   // 5. RUN
-  int returnCode = ffplay_start(ctx);
-  if (returnCode == 0) {
+  int returnCode = stopped ? 0 : ffplay_start(ctx);
+  if (stopped) {
+    session->debugLog("FFplayExecute: sessionId: %ld stop requested before "
+                      "playback, not starting",
+                      sessionId);
+  } else if (returnCode == 0) {
     if (tlsSession != nullptr) {
       tlsSession->debugLog("FFplayExecute: sessionId: %ld ffplay_start SUCCESS",
                            sessionId);
@@ -2132,6 +2165,7 @@ void ffmpegkit::FFmpegKitConfig::ignoreSignal(const ffmpegkit::Signal signal) {
 
 void ffmpegkit::FFmpegKitConfig::ffmpegExecute(
     const std::shared_ptr<ffmpegkit::FFmpegSession> ffmpegSession) {
+  FFmpegKitSigpipeScope sigpipe_scope;
   ffmpegSession->startRunning();
   bindSessionToThread(ffmpegSession);
 
@@ -2170,6 +2204,7 @@ void ffmpegkit::FFmpegKitConfig::ffmpegExecute(
 
 void ffmpegkit::FFmpegKitConfig::ffprobeExecute(
     const std::shared_ptr<ffmpegkit::FFprobeSession> ffprobeSession) {
+  FFmpegKitSigpipeScope sigpipe_scope;
   ffprobeSession->startRunning();
   bindSessionToThread(ffprobeSession);
 
@@ -2209,6 +2244,7 @@ void ffmpegkit::FFmpegKitConfig::ffprobeExecute(
 void ffmpegkit::FFmpegKitConfig::ffplayExecute(
     const std::shared_ptr<ffmpegkit::FFplaySession> ffplaySession,
     int waitTimeout) {
+  FFmpegKitSigpipeScope sigpipe_scope;
 
   // 1. START THE SESSION
   ffplaySession->startRunning();
@@ -2274,6 +2310,7 @@ void ffmpegkit::FFmpegKitConfig::getMediaInformationExecute(
     const std::shared_ptr<ffmpegkit::MediaInformationSession>
         mediaInformationSession,
     const int waitTimeout) {
+  FFmpegKitSigpipeScope sigpipe_scope;
   mediaInformationSession->startRunning();
 
   try {

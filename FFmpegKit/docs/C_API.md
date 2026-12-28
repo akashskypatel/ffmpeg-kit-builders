@@ -57,6 +57,15 @@ Per-session controls for an `FFplaySessionHandle`:
 - `ffplay_kit_session_is_paused(FFplaySessionHandle session)`: Returns non-zero if paused.
 - `ffplay_kit_session_set_volume(FFplaySessionHandle session, double volume)`: Set volume (0.0 to 1.0).
 - `ffplay_kit_session_get_volume(FFplaySessionHandle session)`: Get current volume (0.0 to 1.0).
+- `ffplay_kit_session_list_show_chapters(FFplaySessionHandle session)`: Show the chapters of the media, with the chapter playing selected.
+- `ffplay_kit_session_list_show_files(FFplaySessionHandle session, const char *dir)`: Show the files of `dir`, or of the directory of the media when `dir` is NULL.
+- `ffplay_kit_session_list_hide(FFplaySessionHandle session)`: Hide the list.
+- `ffplay_kit_session_list_move(FFplaySessionHandle session, int delta)`: Move the selection of the list by `delta` rows.
+- `ffplay_kit_session_list_choose(FFplaySessionHandle session)`: Choose the selected row: seek to the chapter, play the file or list the directory.
+- `ffplay_kit_session_list_search(FFplaySessionHandle session, const char *text)`: Append `text` to the search of the list.
+- `ffplay_kit_session_list_tap(FFplaySessionHandle session, int x, int y)`: Handle a tap at pixel (`x`, `y`) of the rendered frame.
+- `ffplay_kit_session_list_is_visible(FFplaySessionHandle session)`: Return 1 if the list is visible, 0 if not, or a negative AVERROR code.
+- `ffplay_kit_session_get_current_input(FFplaySessionHandle session, char *buffer, size_t buffer_size)`: Copy the name of the input playing, which changes when the list replaces it. Returns the length as `snprintf` does.
 
 ### Global FFplay Controls
 

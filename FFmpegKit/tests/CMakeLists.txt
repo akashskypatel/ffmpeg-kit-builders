@@ -17,12 +17,17 @@ add_executable(ffmpegkit_tests
     runtime_reuse_test.cpp
     packages_test.cpp
     callback_abi_contract_test.cpp
+    ffmpeg_91_behavior_test.cpp
 )
 
 if(NOT EMSCRIPTEN)
     target_sources(ffmpegkit_tests PRIVATE
         ffplay_frame_callback_test.cpp
         ffplay_renderer_source_contract_test.cpp
+        ffplay_list_test.cpp
+        ffplay_stop_test.cpp
+        host_signal_test.cpp
+        worker_assert_test.cpp
     )
 endif()
 
@@ -174,4 +179,68 @@ if(EMSCRIPTEN)
         COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/table_growth_test.mjs"
                 "${CMAKE_BINARY_DIR}/ffmpegkit.wasm"
     )
+endif()
+
+# Some prebuilt shared libraries (OpenVINO, TBB, hwloc, the hashed libgomp used by torch) NEED
+# SONAME names that the prebuilt lib directories do not ship. Create those names as symlinks in
+# the tests output directory, and link and run ffmpegkit_tests against them.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(FFMPEGKIT_TEST_SONAME_DIR "${CMAKE_CURRENT_BINARY_DIR}/soname-aliases")
+    file(MAKE_DIRECTORY "${FFMPEGKIT_TEST_SONAME_DIR}")
+
+    set(FFMPEGKIT_TEST_DEP_DIRS "")
+    foreach(_ffk_dir IN ITEMS "${DEPENDENCY_BUILD_DIR}/lib" "${FFMPEG_BUILD_DIR}/lib")
+        if(_ffk_dir AND EXISTS "${_ffk_dir}")
+            list(APPEND FFMPEGKIT_TEST_DEP_DIRS "${_ffk_dir}")
+        endif()
+    endforeach()
+
+    set(_ffk_dep_libs "")
+    foreach(_ffk_dir IN LISTS FFMPEGKIT_TEST_DEP_DIRS)
+        file(GLOB _ffk_found "${_ffk_dir}/lib*.so*")
+        list(APPEND _ffk_dep_libs ${_ffk_found})
+    endforeach()
+
+    foreach(_ffk_lib IN LISTS _ffk_dep_libs)
+        execute_process(COMMAND readelf -d "${_ffk_lib}" OUTPUT_VARIABLE _ffk_dynamic ERROR_QUIET)
+        # A library whose own SONAME differs from its file name (libopenvino_c.so -> libopenvino_c.so.2641)
+        # needs that SONAME alias too, even when no dependency NEEDs it (libffmpegkit.so does).
+        get_filename_component(_ffk_file "${_ffk_lib}" NAME)
+        string(REGEX MATCHALL "Library soname: \\[[^]]+\\]" _ffk_soname_list "${_ffk_dynamic}")
+        foreach(_ffk_soname_entry IN LISTS _ffk_soname_list)
+            string(REGEX REPLACE "Library soname: \\[(.+)\\]" "\\1" _ffk_soname "${_ffk_soname_entry}")
+            set(_ffk_soname_provided FALSE)
+            foreach(_ffk_dir IN LISTS FFMPEGKIT_TEST_DEP_DIRS)
+                if(EXISTS "${_ffk_dir}/${_ffk_soname}")
+                    set(_ffk_soname_provided TRUE)
+                endif()
+            endforeach()
+            if(NOT _ffk_soname STREQUAL _ffk_file AND NOT _ffk_soname_provided AND NOT EXISTS "${FFMPEGKIT_TEST_SONAME_DIR}/${_ffk_soname}")
+                file(CREATE_LINK "${_ffk_lib}" "${FFMPEGKIT_TEST_SONAME_DIR}/${_ffk_soname}" SYMBOLIC)
+            endif()
+        endforeach()
+        string(REGEX MATCHALL "Shared library: \\[[^]]+\\]" _ffk_needed "${_ffk_dynamic}")
+        foreach(_ffk_entry IN LISTS _ffk_needed)
+            string(REGEX REPLACE "Shared library: \\[(.+)\\]" "\\1" _ffk_name "${_ffk_entry}")
+            set(_ffk_provided FALSE)
+            set(_ffk_target "")
+            foreach(_ffk_dir IN LISTS FFMPEGKIT_TEST_DEP_DIRS)
+                if(EXISTS "${_ffk_dir}/${_ffk_name}")
+                    set(_ffk_provided TRUE)
+                endif()
+                # libtbb.so.12 -> libtbb.so, libgomp-52f2fd74.so.1 -> libgomp-52f2fd74.so
+                string(REGEX REPLACE "^(.*\\.so)\\.[0-9.]+$" "\\1" _ffk_stem "${_ffk_name}")
+                if(NOT _ffk_target AND NOT _ffk_stem STREQUAL _ffk_name AND EXISTS "${_ffk_dir}/${_ffk_stem}")
+                    set(_ffk_target "${_ffk_dir}/${_ffk_stem}")
+                endif()
+            endforeach()
+            if(NOT _ffk_provided AND _ffk_target AND NOT EXISTS "${FFMPEGKIT_TEST_SONAME_DIR}/${_ffk_name}")
+                file(CREATE_LINK "${_ffk_target}" "${FFMPEGKIT_TEST_SONAME_DIR}/${_ffk_name}" SYMBOLIC)
+            endif()
+        endforeach()
+    endforeach()
+
+    target_link_directories(ffmpegkit_tests PRIVATE "${FFMPEGKIT_TEST_SONAME_DIR}")
+    target_link_options(ffmpegkit_tests PRIVATE "-Wl,-rpath-link,${FFMPEGKIT_TEST_SONAME_DIR}")
+    set_property(TARGET ffmpegkit_tests APPEND PROPERTY INSTALL_RPATH "$ORIGIN/soname-aliases")
 endif()

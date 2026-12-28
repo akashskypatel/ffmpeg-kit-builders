@@ -9,13 +9,13 @@
 
 <div align="center">
 
-[![v0.11.3-android](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-android/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-android)
-[![v0.11.3-ios](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-ios/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-ios)
-[![v0.11.3-linux](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-linux/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-linux)
-[![v0.11.3-macos](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-macos/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-macos)
-[![v0.11.3-appletvos](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-appletvos/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-appletvos)
-[![v0.11.3-windows](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-windows/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-windows)
-[![v0.11.3-wasm](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.11.3-wasm/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.11.3-wasm)
+[![v0.12.0-android](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-android/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-android)
+[![v0.12.0-ios](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-ios/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-ios)
+[![v0.12.0-linux](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-linux/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-linux)
+[![v0.12.0-macos](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-macos/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-macos)
+[![v0.12.0-appletvos](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-appletvos/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-appletvos)
+[![v0.12.0-windows](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-windows/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-windows)
+[![v0.12.0-wasm](https://img.shields.io/github/downloads/akashskypatel/ffmpeg-kit-builders/v0.12.0-wasm/total?style=flat-square&color=144DB3)](https://github.com/akashskypatel/ffmpeg-kit-builders/releases#release-v0.12.0-wasm)
 
 </div>
 
@@ -31,7 +31,7 @@ Cross-platform build system for FFmpeg and FFmpegKit supporting Windows, Linux, 
 
 ## Features
 
-- **Latest FFmpeg API** - [Uses the latest FFmpeg API v9.0.3](https://www.ffmpeg.org/download.html).
+- **Latest FFmpeg API** - [Uses the latest FFmpeg API v9.1](https://www.ffmpeg.org/download.html).
 - **Both C++ and Pure C API** - Provides both C++ and pure C api to make it easy to use in any language.
 - **FFmpeg, FFprobe, and FFplay** - Full FFmpeg, FFprobe, and FFplay support.
 - **Asynchronous Execution** - Run long-running tasks without blocking the main thread.
@@ -309,7 +309,7 @@ prebuilt/
 
 | Option | Description |
 | --- | --- |
-| `--ffmpeg-git-checkout-version=REF` | Select the FFmpeg Git ref to build; default is release/9.0. |
+| `--ffmpeg-git-checkout-version=REF` | Select the FFmpeg Git ref to build; default is release/9.1. |
 | `--ffmpeg-git-checkout=URL` | Set the FFmpeg Git repository URL. |
 | `--ffmpeg-source-dir=PATH` | Use an existing FFmpeg source directory instead of checking it out. |
 | `--cflags=FLAGS` | Set C compiler flags. |

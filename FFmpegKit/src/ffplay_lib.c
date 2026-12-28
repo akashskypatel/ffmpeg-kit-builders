@@ -502,6 +502,26 @@ extern void ffplay_tls_init_options(void);
 extern VideoState *ffplay_init_internal(int argc, char **argv);
 extern void ffplay_reset_internal_state(void);
 
+#define FFPLAY_LIST_QUEUE_SIZE 16
+
+enum FFplayListCommandType {
+    FFPLAY_LIST_SHOW_CHAPTERS,
+    FFPLAY_LIST_SHOW_FILES,
+    FFPLAY_LIST_HIDE,
+    FFPLAY_LIST_MOVE,
+    FFPLAY_LIST_CHOOSE,
+    FFPLAY_LIST_SEARCH,
+    FFPLAY_LIST_TAP,
+};
+
+/* A list command from the API, run by ffplay_step() on the playback thread. */
+typedef struct FFplayListCommand {
+    enum FFplayListCommandType type;
+    int delta;
+    int x, y;
+    char *text;     /* owned: the directory or the search text, NULL otherwise */
+} FFplayListCommand;
+
 struct FFplayContext {
     VideoState *is;
     int argc;
@@ -513,6 +533,12 @@ struct FFplayContext {
        from reaching callers.  Reset to 0 on every seek so backwards
        movement after a seek is still reported correctly. */
     double max_seen_pos;
+    /* List commands queued under lock_ffplay_api(), oldest at list_queue_head */
+    FFplayListCommand list_queue[FFPLAY_LIST_QUEUE_SIZE];
+    int list_queue_head;
+    int list_queue_count;
+    /* Whether the list is visible, mirrored by ffplay_step() for the API */
+    atomic_int list_visible;
 #if defined(__EMSCRIPTEN__)
     uint64_t wasm_generation;
     unsigned int wasm_terminal_logged;
@@ -887,12 +913,17 @@ FFplayContext* ffplay_init_argv(int argc, const char *const *argv,
     return ffplay_init_common(NULL, argc, argv, cb);
 }
 
-// Custom events for thread-safe control
-#define FF_PLAY_SEEK_EVENT      (SDL_USEREVENT + 3)
-#define FF_PLAY_PAUSE_EVENT     (SDL_USEREVENT + 4)
-#define FF_PLAY_RESUME_EVENT    (SDL_USEREVENT + 5)
-#define FF_PLAY_VOLUME_EVENT    (SDL_USEREVENT + 6)
-#define FF_PLAY_SPEED_EVENT     (SDL_USEREVENT + 7)
+// Custom events for thread-safe control. The base is above every event that
+// ffplay.c pushes (FF_QUIT_EVENT = +2, FF_READY_EVENT = +3), so the ids cannot collide.
+#define FFPLAY_LIB_EVENT_BASE   (SDL_USEREVENT + 8)
+#define FF_PLAY_SEEK_EVENT      (FFPLAY_LIB_EVENT_BASE + 0)
+#define FF_PLAY_PAUSE_EVENT     (FFPLAY_LIB_EVENT_BASE + 1)
+#define FF_PLAY_RESUME_EVENT    (FFPLAY_LIB_EVENT_BASE + 2)
+#define FF_PLAY_VOLUME_EVENT    (FFPLAY_LIB_EVENT_BASE + 3)
+#define FF_PLAY_SPEED_EVENT     (FFPLAY_LIB_EVENT_BASE + 4)
+#define FF_PLAY_STOP_EVENT      (FFPLAY_LIB_EVENT_BASE + 5)
+_Static_assert(FFPLAY_LIB_EVENT_BASE > FF_READY_EVENT && FFPLAY_LIB_EVENT_BASE > FF_QUIT_EVENT,
+               "ffplay_lib events must not collide with the ffplay.c events");
 
 // Data structures for events
 typedef struct SeekEventData {
@@ -952,6 +983,109 @@ int ffplay_start(FFplayContext* ctx) {
     unlock_ffplay_api();
     ffmpeg_kit_assert_jmp_ptr = NULL;
     return ret;
+}
+
+/* Caller holds lock_ffplay_api(). */
+static void list_queue_discard(FFplayContext *ctx)
+{
+    for (int i = 0; i < ctx->list_queue_count; i++)
+        av_freep(&ctx->list_queue[(ctx->list_queue_head + i) % FFPLAY_LIST_QUEUE_SIZE].text);
+    ctx->list_queue_head  = 0;
+    ctx->list_queue_count = 0;
+}
+
+/* The list is drawn with libass on the SDL renderer. Without libass, or with
+ * -nodisp (no renderer), the list cannot be shown. */
+static int list_available(const VideoState *is)
+{
+#if CONFIG_LIBASS
+    return list != NULL && !is->display_disable;
+#else
+    (void)is;
+    return 0;
+#endif
+}
+
+/* Queues cmd for the next ffplay_step(), which runs it on the playback thread. On failure the text is freed. */
+static int list_queue_push(FFplayContext *ctx, FFplayListCommand *cmd)
+{
+    int ret = 0;
+
+    lock_ffplay_api();
+    if (!ctx || active_ffplay_ctx != ctx || !ctx->is)
+        ret = AVERROR(EINVAL);
+    else if (!list_available(ctx->is))
+        ret = AVERROR(ENOSYS);
+    else if (ctx->list_queue_count == FFPLAY_LIST_QUEUE_SIZE)
+        ret = AVERROR(EAGAIN);
+    else {
+        FFplayListCommand *slot = &ctx->list_queue[(ctx->list_queue_head + ctx->list_queue_count) % FFPLAY_LIST_QUEUE_SIZE];
+
+        *slot = *cmd;
+        ctx->list_queue_count++;
+    }
+    unlock_ffplay_api();
+    if (ret < 0)
+        av_freep(&cmd->text);
+    return ret;
+}
+
+/* Runs the queued commands as the keys and the mouse do in ffplay's event_loop(). Caller is the playback thread. */
+static void list_queue_run(FFplayContext *ctx)
+{
+    for (;;) {
+        FFplayListCommand cmd;
+        int chosen = -1;
+
+        lock_ffplay_api();
+        if (!ctx->list_queue_count) {
+            unlock_ffplay_api();
+            break;
+        }
+        cmd = ctx->list_queue[ctx->list_queue_head];
+        ctx->list_queue_head = (ctx->list_queue_head + 1) % FFPLAY_LIST_QUEUE_SIZE;
+        ctx->list_queue_count--;
+        unlock_ffplay_api();
+
+        switch (cmd.type) {
+        case FFPLAY_LIST_SHOW_CHAPTERS:
+            if (ctx->is->ic->nb_chapters > 0)
+                chapter_list_pin(ctx->is);
+            break;
+        case FFPLAY_LIST_SHOW_FILES:
+            if (cmd.text)
+                file_list_read(cmd.text, 0);
+            else
+                file_list_open(ctx->is);
+            break;
+        case FFPLAY_LIST_HIDE:
+            list_view_pin(list, 0);
+            list_view_clear(list);
+            /* as escape does while a directory is read: its result is dropped */
+            if (dir_thread) {
+                dir_request.cancelled = 1;
+                SDL_AtomicSet(&dir_request.abort, 1);
+            }
+            break;
+        case FFPLAY_LIST_MOVE:
+            if (list_view_visible(list))
+                list_view_move(list, cmd.delta);
+            break;
+        case FFPLAY_LIST_CHOOSE:
+            if (list_view_visible(list) && (chosen = list_view_selected(list)) >= 0)
+                list_choose(ctx->is, chosen);
+            break;
+        case FFPLAY_LIST_SEARCH:
+            if (list_view_pinned(list))
+                list_view_text(list, cmd.text);
+            break;
+        case FFPLAY_LIST_TAP:
+            if (list_view_visible(list) && list_view_click(list, cmd.x, cmd.y, &chosen) && chosen >= 0)
+                list_choose(ctx->is, chosen);
+            break;
+        }
+        av_freep(&cmd.text);
+    }
 }
 
 int ffplay_step(FFplayContext* ctx) {
@@ -1056,8 +1190,31 @@ int ffplay_step(FFplayContext* ctx) {
                 break;
             }
             break;
-        case SDL_QUIT:
+        case FF_READY_EVENT:
+            // next_stream can play: it replaces the stream playing. The new stream
+            // is published under the API lock, so the getters read the new input.
+            if (next_stream && event.user.code == next_stream->id) {
+                lock_ffplay_api();
+                ctx->is = stream_replace(ctx->is);
+                unlock_ffplay_api();
+            }
+            break;
         case FF_QUIT_EVENT:
+            // a stream failed. A failure of next_stream drops it and playback goes on;
+            // a failure of the stream playing ends the session, as before.
+            if (next_stream && event.user.code == next_stream->id) {
+                av_log(NULL, AV_LOG_ERROR, "Could not play '%s'\n", next_stream->filename);
+                lock_ffplay_api();
+                stream_close(next_stream);
+                next_stream = NULL;
+                unlock_ffplay_api();
+                break;
+            }
+            if (!ctx->is || event.user.code != ctx->is->id)
+                break;
+            av_fallthrough;
+        case SDL_QUIT:
+        case FF_PLAY_STOP_EVENT:
             lock_ffplay_api();
             if (ctx->is) {
                 do_exit(ctx->is);
@@ -1066,6 +1223,10 @@ int ffplay_step(FFplayContext* ctx) {
             ctx->quit = 1;
             unlock_ffplay_api();
             goto step_done;
+        case SDL_WINDOWEVENT:
+            if (list && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+                list_view_set_size(list, event.window.data1, event.window.data2);
+            break;
         
         // Custom Events Handling
         case FF_PLAY_SEEK_EVENT: {
@@ -1174,6 +1335,17 @@ int ffplay_step(FFplayContext* ctx) {
         }
     }
     
+    // the file list, as refresh_loop_wait_event() does in ffplay.c, and the commands from the API
+    if (list && ctx->is) {
+        list_queue_run(ctx);
+        if (list_view_visible(list))
+            list_view_set_playing(list, list_shows_files ? -1 : current_chapter(ctx->is));
+        if (dir_thread && !dir_detached && SDL_AtomicGet(&dir_request.done))
+            file_list_listed(ctx->is);
+        if (list_view_update(list))
+            ctx->is->force_refresh = 1;
+        atomic_store(&ctx->list_visible, list_view_visible(list));
+    }
     if (ctx->is && ctx->is->show_mode != SHOW_MODE_NONE && (!ctx->is->paused || ctx->is->force_refresh)) {
          video_refresh(ctx->is, &remaining_time);
     }
@@ -1255,7 +1427,7 @@ int ffplay_stop(FFplayContext* ctx) {
     FFplayContext *target = ctx ? ctx : active_ffplay_ctx;
     if (target && target->is) {
         SDL_Event event;
-        event.type = FF_QUIT_EVENT;
+        event.type = FF_PLAY_STOP_EVENT;
         event.user.data1 = target->is; 
         SDL_PushEvent(&event);
         ret = 0;
@@ -1349,6 +1521,67 @@ float ffplay_get_volume(FFplayContext* ctx) {
     return vol;
 }
 
+int ffplay_list_show_chapters(FFplayContext *ctx) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_SHOW_CHAPTERS };
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_show_files(FFplayContext *ctx, const char *dir) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_SHOW_FILES };
+    if (dir && !(cmd.text = av_strdup(dir)))
+        return AVERROR(ENOMEM);
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_hide(FFplayContext *ctx) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_HIDE };
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_move(FFplayContext *ctx, int delta) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_MOVE, .delta = delta };
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_choose(FFplayContext *ctx) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_CHOOSE };
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_search(FFplayContext *ctx, const char *text) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_SEARCH };
+    if (!text)
+        return AVERROR(EINVAL);
+    if (!(cmd.text = av_strdup(text)))
+        return AVERROR(ENOMEM);
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_tap(FFplayContext *ctx, int x, int y) {
+    FFplayListCommand cmd = { .type = FFPLAY_LIST_TAP, .x = x, .y = y };
+    return list_queue_push(ctx, &cmd);
+}
+
+int ffplay_list_is_visible(FFplayContext *ctx) {
+    int visible = AVERROR(EINVAL);
+
+    lock_ffplay_api();
+    if (ctx && active_ffplay_ctx == ctx && ctx->is)
+        visible = atomic_load(&ctx->list_visible);
+    unlock_ffplay_api();
+    return visible;
+}
+
+int ffplay_get_current_input(FFplayContext *ctx, char *buf, size_t size) {
+    int ret = AVERROR(EINVAL);
+
+    lock_ffplay_api();
+    if (ctx && active_ffplay_ctx == ctx && ctx->is)
+        ret = snprintf(buf, size, "%s", ctx->is->filename);
+    unlock_ffplay_api();
+    return ret;
+}
+
 void ffplay_set_audio_output_device(const char* device_name) {
     // Update global requested name
     if (requested_audio_device) {
@@ -1438,6 +1671,7 @@ void ffplay_free(FFplayContext* ctx) {
         ctx->is = NULL;
         ctx->quit = 1;
     }
+    list_queue_discard(ctx);
     unlock_ffplay_api();
     
     // Force full SDL shutdown in case multiple inits increased refcount

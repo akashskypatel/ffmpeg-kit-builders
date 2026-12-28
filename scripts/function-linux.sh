@@ -145,9 +145,26 @@ set_toolchain_paths() {
   export LDFLAGS="$LDFLAGS -Wl,--allow-multiple-definition,--warn-once -ljsoncpp -L${ffmpeg_install_prefix}/lib"
 }
 
+# git apply can exit 0 when a patch does not apply in this environment, so judge by its error output
+apply_ffmpeg_patch_checked() {
+  local patch top errors
+  patch=$(realpath "$1")
+  # Patch paths are repo-root relative. Run from the top level: from a subdirectory git apply
+  # silently skips paths outside it and still exits 0 (falls back to . when rev-parse fails).
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || top=.
+  errors=$(git -C "$top" apply --reverse --check "$patch" 2>&1 | grep "^error:")
+  if [[ -z "$errors" ]]; then
+    echo "INFO: Patch already applied. Skipping: $patch" >>"$LOG_FILE"
+    return 0
+  fi
+  errors=$(git -C "$top" apply "$patch" 2>&1 | tee -a "$LOG_FILE" | grep "^error:")
+  [[ -z "$errors" ]] || exit_message 1 "apply_patch: unable to patch $patch"
+}
+
 ffmpeg_patches() {
 	if islinux; then
 		echo "INFO: Patching ffmpeg for linux quirks..." >>"$LOG_FILE"
+		apply_ffmpeg_patch_checked "$PATCHDIR/ffmpeg-n9.1-dnn-torch-cuda-include-order.patch"
 		
 		echo "INFO: Done patching ffmpeg for linux quirks." >>"$LOG_FILE"
 	fi
